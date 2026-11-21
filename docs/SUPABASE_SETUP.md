@@ -62,6 +62,7 @@ All database migration scripts are stored in `supabase/migrations/`:
 | `20261121000002_rls_policies.sql` | Row Level Security enabled on all tables, secure `is_workspace_member()` helper function, and strict tenant isolation policies. |
 | `20261121000003_triggers_and_functions.sql` | Automated user onboarding (`on_auth_user_created`), workspace auto-provisioning, updated_at timestamps, and conversation sync. |
 | `20261121000004_seed_data.sql` | Starter knowledge base template seeding function (`seed_workspace_starter_data`). |
+| `20261121000005_security_hardening.sql` | Security audit hardening: privilege escalation fix, viewer write block, role hierarchy (`is_workspace_editor`), and foreign-key tenant validation. |
 
 ### Applying Migrations via Supabase Web SQL Editor:
 1. Open your Supabase Dashboard -> **SQL Editor**.
@@ -69,6 +70,7 @@ All database migration scripts are stored in `supabase/migrations/`:
 3. Run `20261121000002_rls_policies.sql`.
 4. Run `20261121000003_triggers_and_functions.sql`.
 5. Run `20261121000004_seed_data.sql`.
+6. Run `20261121000005_security_hardening.sql`.
 
 ### Applying Migrations via Supabase CLI:
 ```bash

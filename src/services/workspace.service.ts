@@ -85,23 +85,8 @@ export const workspaceService = {
 
       if (wsError) throw wsError;
 
-      // 2. Add as Owner
-      const { error: memberError } = await supabase
-        .from('workspace_members')
-        .insert({
-          workspace_id: ws.id,
-          user_id: user.id,
-          role: 'owner'
-        });
-
-      if (memberError) throw memberError;
-
-      // 3. Initialize default business settings
-      await supabase.from('business_settings').insert({
-        workspace_id: ws.id,
-        name: ws.name,
-        email: user.email || ''
-      });
+      // The database trigger 'on_workspace_created' automatically assigns the user as owner
+      // in public.workspace_members and initializes public.business_settings safely.
 
       return {
         data: {
