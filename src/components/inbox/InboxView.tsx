@@ -1,0 +1,686 @@
+import React, { useState } from 'react';
+import { useApp } from '../../context/AppContext';
+import { 
+  Search, 
+  Send, 
+  Sparkles, 
+  CheckCircle, 
+  RotateCcw, 
+  User, 
+  Tag, 
+  Paperclip, 
+  Check, 
+  X, 
+  Phone, 
+  Plus, 
+  MessageSquare,
+  AlertCircle,
+  HelpCircle,
+  Info,
+  SlidersHorizontal,
+  ChevronRight,
+  ExternalLink,
+  Edit2
+} from 'lucide-react';
+import type { ConversationStatus, PriorityLevel, Channel } from '../../types';
+import { ChannelBadge, IntentBadge, PriorityBadge, CustomerStatusBadge } from '../common/Badge';
+import { Button } from '../common/Button';
+
+export const InboxView: React.FC = () => {
+  const { 
+    conversations, 
+    activeConversationId, 
+    setActiveConversationId,
+    sendMessage,
+    generateAIReply,
+    markConversationStatus,
+    markConversationRead,
+    toggleConversationPriority,
+    customers,
+    addCustomerNote,
+    addTask,
+    setSelectedCustomerId,
+    setActiveTab,
+    addToast
+  } = useApp();
+
+  const [filter, setFilter] = useState<'all' | 'unread' | 'needs_attention' | 'ai_handled' | 'human_required'>('all');
+  const [channelFilter, setChannelFilter] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  
+  // Composer state
+  const [replyText, setReplyText] = useState('');
+  const [replyTone, setReplyTone] = useState<'professional' | 'friendly' | 'concise'>('professional');
+  const [aiSuggestion, setAiSuggestion] = useState<string>('');
+  const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
+  const [showRightPanel, setShowRightPanel] = useState(true);
+
+  // Note state in right panel
+  const [newNote, setNewNote] = useState('');
+
+  // Quick task modal state in right panel
+  const [quickTaskTitle, setQuickTaskTitle] = useState('');
+  const [isAddingTask, setIsAddingTask] = useState(false);
+
+  // Active conversation object
+  const activeConv = conversations.find((c) => c.id === activeConversationId) || conversations[0];
+  const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
+
+  // Filtering logic
+  const filteredConversations = conversations.filter((c) => {
+    if (filter === 'unread' && !c.unread) return false;
+    if (filter === 'needs_attention' && c.status !== 'needs_attention') return false;
+    if (filter === 'ai_handled' && c.status !== 'ai_handled') return false;
+    if (filter === 'human_required' && c.status !== 'human_required') return false;
+    if (channelFilter !== 'all' && c.channel !== channelFilter) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      return (
+        c.customerName.toLowerCase().includes(q) ||
+        c.lastMessageText.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const handleSend = () => {
+    if (!replyText.trim() || !activeConv) return;
+    sendMessage(activeConv.id, replyText, 'human');
+    setReplyText('');
+    setAiSuggestion('');
+  };
+
+  const handleGenerateSuggestion = async (tone = replyTone) => {
+    if (!activeConv) return;
+    setIsSuggesting(true);
+    const suggestion = await generateAIReply(activeConv.id, tone);
+    setAiSuggestion(suggestion);
+    setIsSuggesting(false);
+  };
+
+  const handleAddNote = () => {
+    if (!newNote.trim() || !activeCustomer) return;
+    addCustomerNote(activeCustomer.id, newNote);
+    setNewNote('');
+  };
+
+  const handleCreateQuickTask = () => {
+    if (!quickTaskTitle.trim() || !activeConv) return;
+    addTask({
+      title: quickTaskTitle,
+      customerId: activeConv.customerId,
+      customerName: activeConv.customerName,
+      type: 'follow_up',
+      priority: activeConv.priority,
+      dueDate: new Date().toISOString().split('T')[0],
+      status: 'pending',
+      assignedUser: 'Alex Morgan',
+      conversationId: activeConv.id
+    });
+    setQuickTaskTitle('');
+    setIsAddingTask(false);
+  };
+
+  return (
+    <div className="flex h-full w-full overflow-hidden bg-white">
+      {/* COLUMN 1: Conversation List & Filters (320px) */}
+      <div className="w-80 lg:w-88 border-r border-[#E5E7EB] flex flex-col h-full bg-[#F8FAFC]">
+        {/* Search & Channel Pills */}
+        <div className="p-3 border-b border-[#E5E7EB] bg-white space-y-2.5">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search conversations..."
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-slate-50 text-xs text-[#172033] placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#635BFF]"
+            />
+          </div>
+
+          {/* Filter Status Tabs */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 text-[11px] font-medium no-scrollbar">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'unread', label: 'Unread' },
+                { id: 'needs_attention', label: 'Urgent' },
+                { id: 'ai_handled', label: 'AI Handled' },
+                { id: 'human_required', label: 'Human' }
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFilter(f.id)}
+                className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+                  filter === f.id
+                    ? 'bg-[#172033] text-white'
+                    : 'bg-white border border-[#E5E7EB] text-[#667085] hover:text-[#172033]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Conversation List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB]">
+          {filteredConversations.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#667085]">
+              No conversations found matching this filter.
+            </div>
+          ) : (
+            filteredConversations.map((conv) => {
+              const isSelected = conv.id === activeConv?.id;
+              return (
+                <div
+                  key={conv.id}
+                  onClick={() => {
+                    setActiveConversationId(conv.id);
+                    if (conv.unread) markConversationRead(conv.id, false);
+                    setAiSuggestion('');
+                  }}
+                  className={`p-3.5 transition-colors cursor-pointer relative ${
+                    isSelected ? 'bg-white shadow-xs' : 'hover:bg-white/80'
+                  }`}
+                >
+                  {/* Left Active Line */}
+                  {isSelected && (
+                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-[#635BFF]" />
+                  )}
+
+                  <div className="flex items-start gap-3">
+                    <div className="relative shrink-0">
+                      <img
+                        src={conv.customerAvatar}
+                        alt={conv.customerName}
+                        className="w-9 h-9 rounded-full object-cover border border-slate-200"
+                      />
+                      <div className="absolute -bottom-1 -right-1">
+                        <ChannelBadge channel={conv.channel} showLabel={false} />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className={`text-xs truncate ${conv.unread ? 'font-bold text-[#172033]' : 'font-semibold text-slate-800'}`}>
+                          {conv.customerName}
+                        </span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{conv.lastMessageTimestamp}</span>
+                      </div>
+
+                      <p className={`text-[11px] truncate mt-0.5 ${conv.unread ? 'text-[#172033] font-medium' : 'text-[#667085]'}`}>
+                        {conv.lastMessageText}
+                      </p>
+
+                      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                        <IntentBadge intent={conv.intent} />
+                        {conv.priority === 'high' && <PriorityBadge priority="high" />}
+                        {conv.unread && (
+                          <span className="w-2 h-2 rounded-full bg-[#635BFF] shrink-0" />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* COLUMN 2: Conversation Thread & AI Composer (Flex 1) */}
+      <div className="flex-1 flex flex-col h-full bg-white min-w-0">
+        {activeConv ? (
+          <>
+            {/* Thread Header */}
+            <div className="h-14 border-b border-[#E5E7EB] px-5 flex items-center justify-between bg-white shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={activeConv.customerAvatar}
+                  alt={activeConv.customerName}
+                  className="w-8 h-8 rounded-full object-cover border border-slate-200"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xs font-bold text-[#172033] truncate">{activeConv.customerName}</h2>
+                    <ChannelBadge channel={activeConv.channel} />
+                    <IntentBadge intent={activeConv.intent} />
+                  </div>
+                  <p className="text-[10px] text-[#667085] truncate">
+                    {activeConv.customerPhone || activeConv.customerEmail || 'Customer Profile'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Thread Action Controls */}
+              <div className="flex items-center gap-2">
+                {/* Status Switcher */}
+                <select
+                  value={activeConv.status}
+                  onChange={(e) => markConversationStatus(activeConv.id, e.target.value as ConversationStatus)}
+                  className="text-xs font-medium border border-[#E5E7EB] rounded-lg px-2.5 py-1 bg-slate-50 text-slate-700 focus:outline-none"
+                >
+                  <option value="open">Open</option>
+                  <option value="needs_attention">Needs Attention</option>
+                  <option value="ai_handled">AI Handled</option>
+                  <option value="human_required">Human Required</option>
+                  <option value="resolved">Resolved</option>
+                </select>
+
+                {/* Priority Toggle */}
+                <button
+                  onClick={() =>
+                    toggleConversationPriority(
+                      activeConv.id,
+                      activeConv.priority === 'high' ? 'medium' : activeConv.priority === 'medium' ? 'low' : 'high'
+                    )
+                  }
+                  className="cursor-pointer"
+                  title="Toggle Priority"
+                >
+                  <PriorityBadge priority={activeConv.priority} />
+                </button>
+
+                {/* Toggle Right Panel */}
+                <button
+                  onClick={() => setShowRightPanel(!showRightPanel)}
+                  className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+                    showRightPanel
+                      ? 'bg-slate-100 text-[#172033] border-slate-300'
+                      : 'bg-white text-slate-500 border-[#E5E7EB] hover:bg-slate-50'
+                  }`}
+                  title="Toggle Customer Intelligence Panel"
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline text-xs">Customer Intel</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Messages Scroll Area */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
+              {/* Channel Start Notice */}
+              <div className="text-center my-2">
+                <span className="text-[11px] text-slate-400 bg-white px-3 py-1 rounded-full border border-slate-200 shadow-2xs inline-flex items-center gap-1.5">
+                  <ChannelBadge channel={activeConv.channel} showLabel={false} />
+                  Encrypted conversation via {activeConv.channel.toUpperCase()}
+                </span>
+              </div>
+
+              {activeConv.messages.map((msg) => {
+                const isCustomer = msg.sender === 'customer';
+                const isAI = msg.sender === 'ai';
+                const isHuman = msg.sender === 'human';
+
+                if (msg.isCallAudio) {
+                  return (
+                    <div key={msg.id} className="max-w-xl mx-auto p-4 rounded-xl border border-amber-200 bg-amber-50/70 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="p-1.5 rounded-md bg-amber-600 text-white">
+                            <Phone className="w-3.5 h-3.5" />
+                          </div>
+                          <span className="text-xs font-bold text-amber-900">Inbound Call Audio Log</span>
+                        </div>
+                        <span className="text-[11px] font-mono text-amber-800 font-medium">Duration: {msg.callDuration || '03:42'}</span>
+                      </div>
+                      <p className="text-xs text-amber-950 leading-relaxed font-normal bg-white/70 p-3 rounded-lg border border-amber-100">
+                        {msg.text}
+                      </p>
+                      <div className="flex items-center justify-between text-[10px] text-amber-700 pt-1">
+                        <span>Phase 5 Voice Transcriber Engine (Mock Simulation)</span>
+                        <span>{msg.timestamp}</span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (msg.isInternal) {
+                  return (
+                    <div key={msg.id} className="max-w-xl mx-auto p-3 rounded-lg border border-slate-200 bg-white shadow-2xs text-xs text-slate-600 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#635BFF] shrink-0" />
+                      <span>{msg.text}</span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${isHuman ? 'items-end' : 'items-start'}`}
+                  >
+                    <div className="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-400">
+                      {isAI && (
+                        <span className="text-[#635BFF] font-semibold flex items-center gap-1">
+                          <Sparkles className="w-3 h-3" />
+                          NEXORA AI Brain
+                        </span>
+                      )}
+                      {isCustomer && <span>{msg.senderName}</span>}
+                      {isHuman && <span>{msg.senderName} (You)</span>}
+                      <span>•</span>
+                      <span>{msg.timestamp}</span>
+                    </div>
+
+                    <div
+                      className={`max-w-lg rounded-2xl p-3.5 text-xs leading-relaxed shadow-2xs ${
+                        isHuman
+                          ? 'bg-[#635BFF] text-white rounded-tr-xs'
+                          : isAI
+                          ? 'bg-white border border-indigo-200 text-slate-800 rounded-tl-xs shadow-xs'
+                          : 'bg-white border border-[#E5E7EB] text-[#172033] rounded-tl-xs'
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* AI Suggested Reply Bar (If generated) */}
+            {aiSuggestion && (
+              <div className="p-3.5 border-t border-indigo-200 bg-indigo-50/50 flex flex-col gap-2 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#635BFF]">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>AI Suggested Reply ({replyTone})</span>
+                    <span className="text-[10px] text-slate-400 font-normal">Demo AI Model</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => handleGenerateSuggestion(replyTone)}
+                      className="text-[11px] text-[#667085] hover:text-[#635BFF] flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Regenerate
+                    </button>
+                    <button
+                      onClick={() => setAiSuggestion('')}
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-indigo-100 leading-relaxed font-normal">
+                  {aiSuggestion}
+                </p>
+
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setReplyText(aiSuggestion);
+                      setAiSuggestion('');
+                    }}
+                  >
+                    Insert into Composer
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      sendMessage(activeConv.id, aiSuggestion, 'human');
+                      setAiSuggestion('');
+                    }}
+                  >
+                    Send Now
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Reply Composer */}
+            <div className="p-3.5 border-t border-[#E5E7EB] bg-white">
+              {/* AI Assistant Quick Generator Bar */}
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="subtle"
+                    loading={isSuggesting}
+                    onClick={() => handleGenerateSuggestion(replyTone)}
+                    icon={<Sparkles className="w-3 h-3" />}
+                  >
+                    Generate AI Suggestion
+                  </Button>
+
+                  {/* Tone selector */}
+                  <div className="flex items-center p-0.5 rounded-md border border-slate-200 bg-slate-50 text-[10px]">
+                    {(['professional', 'friendly', 'concise'] as const).map((tone) => (
+                      <button
+                        key={tone}
+                        onClick={() => {
+                          setReplyTone(tone);
+                          if (aiSuggestion) handleGenerateSuggestion(tone);
+                        }}
+                        className={`px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer ${
+                          replyTone === tone
+                            ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
+                            : 'text-[#667085] hover:text-[#172033]'
+                        }`}
+                      >
+                        {tone}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <span className="text-[10px] text-slate-400 hidden sm:inline">Press Enter to send (Shift+Enter for newline)</span>
+              </div>
+
+              <div className="flex items-end gap-2">
+                <div className="flex-1 relative border border-[#E5E7EB] rounded-xl overflow-hidden focus-within:border-[#635BFF] transition-colors">
+                  <textarea
+                    rows={2}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend();
+                      }
+                    }}
+                    placeholder={`Reply to ${activeConv.customerName} via ${activeConv.channel.toUpperCase()}...`}
+                    className="w-full p-2.5 text-xs text-[#172033] placeholder:text-slate-400 outline-none resize-none bg-white"
+                  />
+                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-50/50 border-t border-slate-100">
+                    <div className="flex items-center gap-2 text-slate-400">
+                      <button 
+                        type="button" 
+                        onClick={() => addToast({ title: 'Attachment (Demo)', description: 'Attachments will be enabled in Phase 2.', type: 'info' })}
+                        className="hover:text-slate-600 cursor-pointer"
+                      >
+                        <Paperclip className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-slate-400">{replyText.length} chars</span>
+                  </div>
+                </div>
+
+                <Button
+                  size="md"
+                  variant="primary"
+                  onClick={handleSend}
+                  disabled={!replyText.trim()}
+                  icon={<Send className="w-3.5 h-3.5" />}
+                  className="rounded-xl px-4 py-3"
+                >
+                  Send
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="flex-1 flex items-center justify-center p-8 text-center text-[#667085] text-xs">
+            Select a conversation from the list to view thread.
+          </div>
+        )}
+      </div>
+
+      {/* COLUMN 3: Customer Intelligence Panel (320px) */}
+      {showRightPanel && activeCustomer && (
+        <div className="w-80 border-l border-[#E5E7EB] bg-white flex flex-col h-full overflow-y-auto">
+          {/* Header */}
+          <div className="p-4 border-b border-[#E5E7EB] flex items-center justify-between">
+            <span className="text-xs font-bold text-[#172033]">Customer Intelligence</span>
+            <button
+              onClick={() => {
+                setSelectedCustomerId(activeCustomer.id);
+                setActiveTab('customers');
+              }}
+              className="text-[11px] text-[#635BFF] hover:underline flex items-center gap-1 font-medium cursor-pointer"
+            >
+              <span>Full Profile</span>
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="p-4 space-y-5">
+            {/* Identity Card */}
+            <div className="text-center pb-3 border-b border-slate-100">
+              <img
+                src={activeCustomer.avatar}
+                alt={activeCustomer.name}
+                className="w-14 h-14 rounded-full object-cover mx-auto mb-2 border border-slate-200"
+              />
+              <h3 className="text-sm font-bold text-[#172033]">{activeCustomer.name}</h3>
+              <p className="text-xs text-[#667085]">{activeCustomer.company || 'Private Client'}</p>
+              <div className="flex items-center justify-center gap-1.5 mt-2">
+                <CustomerStatusBadge status={activeCustomer.status} />
+                <ChannelBadge channel={activeCustomer.sourceChannel} />
+              </div>
+            </div>
+
+            {/* Contact Details */}
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between py-1 border-b border-slate-50">
+                <span className="text-[#667085]">Email</span>
+                <span className="font-medium text-[#172033] truncate max-w-[170px]">{activeCustomer.email}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-50">
+                <span className="text-[#667085]">Phone</span>
+                <span className="font-medium text-[#172033]">{activeCustomer.phone}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-50">
+                <span className="text-[#667085]">Lead Owner</span>
+                <span className="font-medium text-[#172033]">{activeCustomer.assignedTo}</span>
+              </div>
+            </div>
+
+            {/* Customer Memory Snapshot */}
+            <div className="p-3 rounded-lg bg-indigo-50/50 border border-indigo-100 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#635BFF]">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI Customer Memory</span>
+              </div>
+              <p className="text-[11px] text-slate-700 leading-relaxed font-normal">
+                {activeCustomer.memory.lastSummary}
+              </p>
+              {activeCustomer.memory.preferences.length > 0 && (
+                <div className="pt-1">
+                  <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Key Preferences</span>
+                  <ul className="space-y-0.5">
+                    {activeCustomer.memory.preferences.map((pref, i) => (
+                      <li key={i} className="text-[11px] text-slate-600 flex items-start gap-1">
+                        <span className="text-[#635BFF]">•</span>
+                        <span>{pref}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Linked Tasks */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#172033]">Follow-ups & Tasks</span>
+                <button
+                  onClick={() => setIsAddingTask(!isAddingTask)}
+                  className="text-[11px] text-[#635BFF] hover:underline flex items-center gap-0.5 cursor-pointer font-medium"
+                >
+                  <Plus className="w-3 h-3" /> New Task
+                </button>
+              </div>
+
+              {isAddingTask && (
+                <div className="p-2.5 border border-slate-200 rounded-lg bg-slate-50 space-y-2">
+                  <input
+                    type="text"
+                    value={quickTaskTitle}
+                    onChange={(e) => setQuickTaskTitle(e.target.value)}
+                    placeholder="E.g. Send quotation by 4 PM"
+                    className="w-full text-xs p-1.5 border border-[#E5E7EB] rounded bg-white outline-none"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      onClick={() => setIsAddingTask(false)}
+                      className="px-2 py-0.5 text-[11px] text-slate-500 rounded cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <Button size="sm" variant="primary" onClick={handleCreateQuickTask}>
+                      Save
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Tasks for this customer */}
+              <div className="space-y-1.5">
+                {useApp().tasks.filter((t) => t.customerId === activeCustomer.id).length === 0 ? (
+                  <p className="text-[11px] text-[#667085] italic">No pending tasks for this client.</p>
+                ) : (
+                  useApp().tasks
+                    .filter((t) => t.customerId === activeCustomer.id)
+                    .map((t) => (
+                      <div key={t.id} className="p-2 rounded-lg border border-slate-100 bg-slate-50 text-xs flex items-center justify-between">
+                        <span className="truncate pr-2">{t.title}</span>
+                        <PriorityBadge priority={t.priority} />
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+
+            {/* Customer Internal Notes */}
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <span className="text-xs font-bold text-[#172033]">Internal Notes</span>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAddNote()}
+                  placeholder="Add private note..."
+                  className="flex-1 text-xs px-2.5 py-1 rounded border border-[#E5E7EB] outline-none"
+                />
+                <Button size="sm" variant="outline" onClick={handleAddNote}>
+                  Add
+                </Button>
+              </div>
+
+              <div className="space-y-2 pt-1 max-h-48 overflow-y-auto">
+                {activeCustomer.notes.map((note) => (
+                  <div key={note.id} className="p-2 rounded bg-slate-50 border border-slate-100 text-[11px]">
+                    <div className="flex justify-between text-slate-400 text-[10px] mb-0.5">
+                      <span className="font-semibold text-slate-600">{note.author}</span>
+                      <span>{note.createdAt}</span>
+                    </div>
+                    <p className="text-slate-700 leading-relaxed">{note.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
