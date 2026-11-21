@@ -2,26 +2,18 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
   Zap, 
-  Play, 
   CheckCircle2, 
-  AlertCircle, 
-  Clock, 
   Plus, 
-  ChevronRight, 
   History, 
-  Layers, 
   ToggleLeft, 
-  ToggleRight,
-  ExternalLink,
-  Activity,
-  ArrowRight
+  ToggleRight
 } from 'lucide-react';
 import type { AutomationRule } from '../../types';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
 
 export const AutomationsView: React.FC = () => {
-  const { automations, toggleAutomation, addAutomation, addToast } = useApp();
+  const { automations, toggleAutomation, addAutomation } = useApp();
 
   const [filter, setFilter] = useState<'all' | 'active' | 'paused'>('all');
   const [selectedRule, setSelectedRule] = useState<AutomationRule | null>(null);

@@ -4,25 +4,18 @@ import {
   Search, 
   Send, 
   Sparkles, 
-  CheckCircle, 
   RotateCcw, 
   User, 
-  Tag, 
   Paperclip, 
-  Check, 
   X, 
-  Phone, 
   Plus, 
-  MessageSquare,
-  AlertCircle,
-  HelpCircle,
-  Info,
-  SlidersHorizontal,
-  ChevronRight,
   ExternalLink,
-  Edit2
+  ArrowLeft,
+  Volume2,
+  Play,
+  Pause
 } from 'lucide-react';
-import type { ConversationStatus, PriorityLevel, Channel } from '../../types';
+import type { ConversationStatus } from '../../types';
 import { ChannelBadge, IntentBadge, PriorityBadge, CustomerStatusBadge } from '../common/Badge';
 import { Button } from '../common/Button';
 
@@ -38,6 +31,7 @@ export const InboxView: React.FC = () => {
     toggleConversationPriority,
     customers,
     addCustomerNote,
+    tasks,
     addTask,
     setSelectedCustomerId,
     setActiveTab,
@@ -48,12 +42,18 @@ export const InboxView: React.FC = () => {
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   
+  // Mobile navigation state
+  const [mobileView, setMobileView] = useState<'list' | 'thread'>('list');
+
   // Composer state
   const [replyText, setReplyText] = useState('');
   const [replyTone, setReplyTone] = useState<'professional' | 'friendly' | 'concise'>('professional');
   const [aiSuggestion, setAiSuggestion] = useState<string>('');
   const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
+
+  // Audio simulation state
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
 
   // Note state in right panel
   const [newNote, setNewNote] = useState('');
@@ -65,6 +65,9 @@ export const InboxView: React.FC = () => {
   // Active conversation object
   const activeConv = conversations.find((c) => c.id === activeConversationId) || conversations[0];
   const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
+
+  // Customer tasks for panel
+  const customerTasks = activeCustomer ? tasks.filter((t) => t.customerId === activeCustomer.id) : [];
 
   // Filtering logic
   const filteredConversations = conversations.filter((c) => {
@@ -121,21 +124,56 @@ export const InboxView: React.FC = () => {
     setIsAddingTask(false);
   };
 
+  const toggleAudioPlay = (msgId: string) => {
+    if (playingAudioId === msgId) {
+      setPlayingAudioId(null);
+    } else {
+      setPlayingAudioId(msgId);
+      addToast({
+        title: 'Voice Audio Log (Simulation)',
+        description: 'Playing synthesized recording audio stream...',
+        type: 'info'
+      });
+    }
+  };
+
   return (
-    <div className="flex h-full w-full overflow-hidden bg-white">
+    <div className="flex h-full w-full overflow-hidden bg-white relative">
       {/* COLUMN 1: Conversation List & Filters (320px) */}
-      <div className="w-80 lg:w-88 border-r border-[#E5E7EB] flex flex-col h-full bg-[#F8FAFC]">
-        {/* Search & Channel Pills */}
+      <div 
+        className={`w-full md:w-80 lg:w-88 border-r border-[#E5E7EB] flex flex-col h-full bg-[#F8FAFC] shrink-0 ${
+          mobileView === 'thread' ? 'hidden md:flex' : 'flex'
+        }`}
+      >
+        {/* Search & Channel Selector */}
         <div className="p-3 border-b border-[#E5E7EB] bg-white space-y-2.5">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search conversations..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-slate-50 text-xs text-[#172033] placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#635BFF]"
-            />
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search conversations..."
+                className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-slate-50 text-xs text-[#172033] placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#635BFF]"
+              />
+            </div>
+
+            {/* Channel filter dropdown */}
+            <select
+              value={channelFilter}
+              onChange={(e) => setChannelFilter(e.target.value)}
+              className="text-xs border border-[#E5E7EB] rounded-lg px-2 py-1.5 bg-slate-50 text-slate-700 outline-none"
+              aria-label="Filter by channel"
+            >
+              <option value="all">All</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="call">Calls</option>
+              <option value="web">Web Chat</option>
+              <option value="email">Email</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+            </select>
           </div>
 
           {/* Filter Status Tabs */}
@@ -154,7 +192,7 @@ export const InboxView: React.FC = () => {
                 onClick={() => setFilter(f.id)}
                 className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                   filter === f.id
-                    ? 'bg-[#172033] text-white'
+                    ? 'bg-[#172033] text-white shadow-2xs'
                     : 'bg-white border border-[#E5E7EB] text-[#667085] hover:text-[#172033]'
                 }`}
               >
@@ -180,6 +218,7 @@ export const InboxView: React.FC = () => {
                     setActiveConversationId(conv.id);
                     if (conv.unread) markConversationRead(conv.id, false);
                     setAiSuggestion('');
+                    setMobileView('thread');
                   }}
                   className={`p-3.5 transition-colors cursor-pointer relative ${
                     isSelected ? 'bg-white shadow-xs' : 'hover:bg-white/80'
@@ -231,16 +270,29 @@ export const InboxView: React.FC = () => {
       </div>
 
       {/* COLUMN 2: Conversation Thread & AI Composer (Flex 1) */}
-      <div className="flex-1 flex flex-col h-full bg-white min-w-0">
+      <div 
+        className={`flex-1 flex flex-col h-full bg-white min-w-0 ${
+          mobileView === 'list' ? 'hidden md:flex' : 'flex'
+        }`}
+      >
         {activeConv ? (
           <>
             {/* Thread Header */}
-            <div className="h-14 border-b border-[#E5E7EB] px-5 flex items-center justify-between bg-white shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="h-14 border-b border-[#E5E7EB] px-4 lg:px-5 flex items-center justify-between bg-white shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {/* Mobile Back Button */}
+                <button
+                  onClick={() => setMobileView('list')}
+                  className="md:hidden p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+                  aria-label="Back to conversation list"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+
                 <img
                   src={activeConv.customerAvatar}
                   alt={activeConv.customerName}
-                  className="w-8 h-8 rounded-full object-cover border border-slate-200"
+                  className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -261,6 +313,7 @@ export const InboxView: React.FC = () => {
                   value={activeConv.status}
                   onChange={(e) => markConversationStatus(activeConv.id, e.target.value as ConversationStatus)}
                   className="text-xs font-medium border border-[#E5E7EB] rounded-lg px-2.5 py-1 bg-slate-50 text-slate-700 focus:outline-none"
+                  aria-label="Conversation resolution status"
                 >
                   <option value="open">Open</option>
                   <option value="needs_attention">Needs Attention</option>
@@ -279,6 +332,7 @@ export const InboxView: React.FC = () => {
                   }
                   className="cursor-pointer"
                   title="Toggle Priority"
+                  aria-label="Toggle Conversation Priority"
                 >
                   <PriorityBadge priority={activeConv.priority} />
                 </button>
@@ -292,6 +346,7 @@ export const InboxView: React.FC = () => {
                       : 'bg-white text-slate-500 border-[#E5E7EB] hover:bg-slate-50'
                   }`}
                   title="Toggle Customer Intelligence Panel"
+                  aria-label="Toggle Customer Intel Panel"
                 >
                   <User className="w-3.5 h-3.5" />
                   <span className="hidden xl:inline text-xs">Customer Intel</span>
@@ -300,10 +355,10 @@ export const InboxView: React.FC = () => {
             </div>
 
             {/* Messages Scroll Area */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#F8FAFC]">
+            <div className="flex-1 overflow-y-auto p-4 lg:p-5 space-y-4 bg-[#F8FAFC]">
               {/* Channel Start Notice */}
               <div className="text-center my-2">
-                <span className="text-[11px] text-slate-400 bg-white px-3 py-1 rounded-full border border-slate-200 shadow-2xs inline-flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-500 bg-white px-3 py-1 rounded-full border border-slate-200 shadow-2xs inline-flex items-center gap-1.5">
                   <ChannelBadge channel={activeConv.channel} showLabel={false} />
                   Encrypted conversation via {activeConv.channel.toUpperCase()}
                 </span>
@@ -315,17 +370,45 @@ export const InboxView: React.FC = () => {
                 const isHuman = msg.sender === 'human';
 
                 if (msg.isCallAudio) {
+                  const isPlaying = playingAudioId === msg.id;
+
                   return (
-                    <div key={msg.id} className="max-w-xl mx-auto p-4 rounded-xl border border-amber-200 bg-amber-50/70 shadow-2xs space-y-2">
+                    <div key={msg.id} className="max-w-xl mx-auto p-4 rounded-xl border border-amber-200 bg-amber-50/70 shadow-2xs space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <div className="p-1.5 rounded-md bg-amber-600 text-white">
-                            <Phone className="w-3.5 h-3.5" />
+                          <button
+                            onClick={() => toggleAudioPlay(msg.id)}
+                            className="p-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors shadow-2xs flex items-center justify-center"
+                            aria-label={isPlaying ? 'Pause call recording' : 'Play call recording'}
+                          >
+                            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                          </button>
+                          <div>
+                            <span className="text-xs font-bold text-amber-900 block">Inbound Voice Call Audio Recording</span>
+                            <span className="text-[10px] text-amber-700">Audio Telephony Stream (Demo)</span>
                           </div>
-                          <span className="text-xs font-bold text-amber-900">Inbound Call Audio Log</span>
                         </div>
-                        <span className="text-[11px] font-mono text-amber-800 font-medium">Duration: {msg.callDuration || '03:42'}</span>
+                        <span className="text-[11px] font-mono text-amber-800 font-semibold bg-white/60 px-2 py-0.5 rounded border border-amber-200">
+                          {msg.callDuration || '03:42'}
+                        </span>
                       </div>
+
+                      {/* Animated Audio Waveform Bar */}
+                      <div className="flex items-center gap-1 px-3 py-1.5 bg-white/80 rounded-lg border border-amber-200">
+                        <Volume2 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <div className="flex-1 flex items-center gap-0.5 h-4">
+                          {[40, 70, 30, 90, 60, 45, 80, 100, 35, 75, 50, 95, 60, 85, 40, 70, 50, 65, 30, 80].map((h, i) => (
+                            <div
+                              key={i}
+                              style={{ height: `${isPlaying ? Math.max(20, (h * Math.random()).toFixed(0)) : h}%` }}
+                              className={`flex-1 rounded-full transition-all duration-200 ${
+                                isPlaying ? 'bg-amber-600 animate-pulse' : 'bg-amber-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
                       <p className="text-xs text-amber-950 leading-relaxed font-normal bg-white/70 p-3 rounded-lg border border-amber-100">
                         {msg.text}
                       </p>
@@ -351,7 +434,7 @@ export const InboxView: React.FC = () => {
                     key={msg.id}
                     className={`flex flex-col ${isHuman ? 'items-end' : 'items-start'}`}
                   >
-                    <div className="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500">
                       {isAI && (
                         <span className="text-[#635BFF] font-semibold flex items-center gap-1">
                           <Sparkles className="w-3 h-3" />
@@ -387,7 +470,7 @@ export const InboxView: React.FC = () => {
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[#635BFF]">
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>AI Suggested Reply ({replyTone})</span>
-                    <span className="text-[10px] text-slate-400 font-normal">Demo AI Model</span>
+                    <span className="text-[10px] text-slate-500 font-normal">Demo AI Model</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -399,7 +482,8 @@ export const InboxView: React.FC = () => {
                     </button>
                     <button
                       onClick={() => setAiSuggestion('')}
-                      className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                      aria-label="Dismiss AI suggestion"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -471,7 +555,7 @@ export const InboxView: React.FC = () => {
                   </div>
                 </div>
 
-                <span className="text-[10px] text-slate-400 hidden sm:inline">Press Enter to send (Shift+Enter for newline)</span>
+                <span className="text-[10px] text-slate-500 hidden sm:inline">Press Enter to send (Shift+Enter for newline)</span>
               </div>
 
               <div className="flex items-end gap-2">
@@ -495,6 +579,7 @@ export const InboxView: React.FC = () => {
                         type="button" 
                         onClick={() => addToast({ title: 'Attachment (Demo)', description: 'Attachments will be enabled in Phase 2.', type: 'info' })}
                         className="hover:text-slate-600 cursor-pointer"
+                        aria-label="Add attachment"
                       >
                         <Paperclip className="w-3.5 h-3.5" />
                       </button>
@@ -510,6 +595,7 @@ export const InboxView: React.FC = () => {
                   disabled={!replyText.trim()}
                   icon={<Send className="w-3.5 h-3.5" />}
                   className="rounded-xl px-4 py-3"
+                  aria-label="Send message"
                 >
                   Send
                 </Button>
@@ -525,20 +611,29 @@ export const InboxView: React.FC = () => {
 
       {/* COLUMN 3: Customer Intelligence Panel (320px) */}
       {showRightPanel && activeCustomer && (
-        <div className="w-80 border-l border-[#E5E7EB] bg-white flex flex-col h-full overflow-y-auto">
+        <div className="w-80 border-l border-[#E5E7EB] bg-white flex flex-col h-full overflow-y-auto shrink-0 fixed inset-y-0 right-0 z-40 shadow-xl xl:relative xl:shadow-none xl:z-auto">
           {/* Header */}
           <div className="p-4 border-b border-[#E5E7EB] flex items-center justify-between">
             <span className="text-xs font-bold text-[#172033]">Customer Intelligence</span>
-            <button
-              onClick={() => {
-                setSelectedCustomerId(activeCustomer.id);
-                setActiveTab('customers');
-              }}
-              className="text-[11px] text-[#635BFF] hover:underline flex items-center gap-1 font-medium cursor-pointer"
-            >
-              <span>Full Profile</span>
-              <ExternalLink className="w-3 h-3" />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setSelectedCustomerId(activeCustomer.id);
+                  setActiveTab('customers');
+                }}
+                className="text-[11px] text-[#635BFF] hover:underline flex items-center gap-1 font-medium cursor-pointer"
+              >
+                <span>Full Profile</span>
+                <ExternalLink className="w-3 h-3" />
+              </button>
+              <button
+                onClick={() => setShowRightPanel(false)}
+                className="xl:hidden p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                aria-label="Close intelligence panel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="p-4 space-y-5">
@@ -634,17 +729,15 @@ export const InboxView: React.FC = () => {
 
               {/* Tasks for this customer */}
               <div className="space-y-1.5">
-                {useApp().tasks.filter((t) => t.customerId === activeCustomer.id).length === 0 ? (
+                {customerTasks.length === 0 ? (
                   <p className="text-[11px] text-[#667085] italic">No pending tasks for this client.</p>
                 ) : (
-                  useApp().tasks
-                    .filter((t) => t.customerId === activeCustomer.id)
-                    .map((t) => (
-                      <div key={t.id} className="p-2 rounded-lg border border-slate-100 bg-slate-50 text-xs flex items-center justify-between">
-                        <span className="truncate pr-2">{t.title}</span>
-                        <PriorityBadge priority={t.priority} />
-                      </div>
-                    ))
+                  customerTasks.map((t) => (
+                    <div key={t.id} className="p-2 rounded-lg border border-slate-100 bg-slate-50 text-xs flex items-center justify-between">
+                      <span className="truncate pr-2">{t.title}</span>
+                      <PriorityBadge priority={t.priority} />
+                    </div>
+                  ))
                 )}
               </div>
             </div>

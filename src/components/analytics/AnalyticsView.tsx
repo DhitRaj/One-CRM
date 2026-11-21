@@ -1,18 +1,13 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
-  BarChart3, 
   TrendingUp, 
   Clock, 
   Users, 
   MessageSquare, 
   CheckCircle2, 
   AlertCircle, 
-  PieChart, 
-  Calendar, 
-  Download,
-  Flame,
-  ArrowUpRight
+  Download
 } from 'lucide-react';
 import { Button } from '../common/Button';
 

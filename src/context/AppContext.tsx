@@ -16,9 +16,7 @@ import type {
   NotificationItem,
   PriorityLevel,
   ConversationStatus,
-  CustomerStatus,
-  TaskStatus,
-  Channel
+  TaskStatus
 } from '../types';
 import {
   initialBusinessProfile,
@@ -138,76 +136,82 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+function safeLoad<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch (err) {
+    console.warn(`[NEXORA Storage] Failed to load "${key}", using fallback:`, err);
+    return fallback;
+  }
+}
+
+function safeSave(key: string, data: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (err) {
+    console.warn(`[NEXORA Storage] Failed to persist "${key}":`, err);
+  }
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
-  // Load from localStorage or defaults
-  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() => {
-    const saved = localStorage.getItem('nexora_business_profile');
-    return saved ? JSON.parse(saved) : initialBusinessProfile;
-  });
+  // Load from localStorage safely
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
+    safeLoad('nexora_business_profile', initialBusinessProfile)
+  );
 
-  const [customers, setCustomers] = useState<Customer[]>(() => {
-    const saved = localStorage.getItem('nexora_customers');
-    return saved ? JSON.parse(saved) : initialCustomers;
-  });
+  const [customers, setCustomers] = useState<Customer[]>(() =>
+    safeLoad('nexora_customers', initialCustomers)
+  );
 
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
 
-  const [conversations, setConversations] = useState<Conversation[]>(() => {
-    const saved = localStorage.getItem('nexora_conversations');
-    return saved ? JSON.parse(saved) : initialConversations;
-  });
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    safeLoad('nexora_conversations', initialConversations)
+  );
 
   const [activeConversationId, setActiveConversationId] = useState<string>('conv-1');
 
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const saved = localStorage.getItem('nexora_tasks');
-    return saved ? JSON.parse(saved) : initialTasks;
-  });
+  const [tasks, setTasks] = useState<Task[]>(() =>
+    safeLoad('nexora_tasks', initialTasks)
+  );
 
-  const [products, setProducts] = useState<Product[]>(() => {
-    const saved = localStorage.getItem('nexora_products');
-    return saved ? JSON.parse(saved) : initialProducts;
-  });
+  const [products, setProducts] = useState<Product[]>(() =>
+    safeLoad('nexora_products', initialProducts)
+  );
 
-  const [faqs, setFaqs] = useState<FAQ[]>(() => {
-    const saved = localStorage.getItem('nexora_faqs');
-    return saved ? JSON.parse(saved) : initialFAQs;
-  });
+  const [faqs, setFaqs] = useState<FAQ[]>(() =>
+    safeLoad('nexora_faqs', initialFAQs)
+  );
 
-  const [policies, setPolicies] = useState<Policy[]>(() => {
-    const saved = localStorage.getItem('nexora_policies');
-    return saved ? JSON.parse(saved) : initialPolicies;
-  });
+  const [policies, setPolicies] = useState<Policy[]>(() =>
+    safeLoad('nexora_policies', initialPolicies)
+  );
 
-  const [documents, setDocuments] = useState<DocumentItem[]>(() => {
-    const saved = localStorage.getItem('nexora_documents');
-    return saved ? JSON.parse(saved) : initialDocuments;
-  });
+  const [documents, setDocuments] = useState<DocumentItem[]>(() =>
+    safeLoad('nexora_documents', initialDocuments)
+  );
 
-  const [aiInstructions, setAiInstructions] = useState<AIInstructionConfig>(() => {
-    const saved = localStorage.getItem('nexora_ai_instructions');
-    return saved ? JSON.parse(saved) : initialAIInstructions;
-  });
+  const [aiInstructions, setAiInstructions] = useState<AIInstructionConfig>(() =>
+    safeLoad('nexora_ai_instructions', initialAIInstructions)
+  );
 
-  const [automations, setAutomations] = useState<AutomationRule[]>(() => {
-    const saved = localStorage.getItem('nexora_automations');
-    return saved ? JSON.parse(saved) : initialAutomations;
-  });
+  const [automations, setAutomations] = useState<AutomationRule[]>(() =>
+    safeLoad('nexora_automations', initialAutomations)
+  );
 
-  const [activities, setActivities] = useState<ActivityItem[]>(() => {
-    const saved = localStorage.getItem('nexora_activities');
-    return saved ? JSON.parse(saved) : initialActivities;
-  });
+  const [activities, setActivities] = useState<ActivityItem[]>(() =>
+    safeLoad('nexora_activities', initialActivities)
+  );
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    const saved = localStorage.getItem('nexora_notifications');
-    return saved ? JSON.parse(saved) : initialNotifications;
-  });
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    safeLoad('nexora_notifications', initialNotifications)
+  );
 
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -216,45 +220,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
 
-  // Sync state to localStorage
+  // Sync state to localStorage safely
   useEffect(() => {
-    localStorage.setItem('nexora_business_profile', JSON.stringify(businessProfile));
+    safeSave('nexora_business_profile', businessProfile);
   }, [businessProfile]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_customers', JSON.stringify(customers));
+    safeSave('nexora_customers', customers);
   }, [customers]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_conversations', JSON.stringify(conversations));
+    safeSave('nexora_conversations', conversations);
   }, [conversations]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_tasks', JSON.stringify(tasks));
+    safeSave('nexora_tasks', tasks);
   }, [tasks]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_products', JSON.stringify(products));
+    safeSave('nexora_products', products);
   }, [products]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_faqs', JSON.stringify(faqs));
+    safeSave('nexora_faqs', faqs);
   }, [faqs]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_policies', JSON.stringify(policies));
+    safeSave('nexora_policies', policies);
   }, [policies]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_documents', JSON.stringify(documents));
+    safeSave('nexora_documents', documents);
   }, [documents]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_ai_instructions', JSON.stringify(aiInstructions));
+    safeSave('nexora_ai_instructions', aiInstructions);
   }, [aiInstructions]);
 
   useEffect(() => {
-    localStorage.setItem('nexora_automations', JSON.stringify(automations));
+    safeSave('nexora_automations', automations);
   }, [automations]);
 
   // Toast Helper

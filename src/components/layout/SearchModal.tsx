@@ -49,6 +49,10 @@ export const SearchModal: React.FC = () => {
     ? products.filter((p) => p.name.toLowerCase().includes(query) || p.description.toLowerCase().includes(query))
     : products.slice(0, 2);
 
+  const matchingFAQs = query
+    ? faqs.filter((f) => f.question.toLowerCase().includes(query) || f.answer.toLowerCase().includes(query))
+    : faqs.slice(0, 2);
+
   const matchingTasks = query
     ? tasks.filter((t) => t.title.toLowerCase().includes(query))
     : tasks.slice(0, 2);
@@ -172,6 +176,33 @@ export const SearchModal: React.FC = () => {
                       <p className="text-[11px] text-[#667085]">${prod.price.toLocaleString()} • {prod.category}</p>
                     </div>
                     <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#635BFF]" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Business Brain FAQs */}
+          {matchingFAQs.length > 0 && (
+            <div>
+              <p className="text-[11px] font-semibold text-[#667085] uppercase tracking-wider px-2 mb-1.5 flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-[#635BFF]" /> Knowledge Base FAQs
+              </p>
+              <div className="space-y-1">
+                {matchingFAQs.map((faq) => (
+                  <div
+                    key={faq.id}
+                    onClick={() => {
+                      setActiveTab('brain');
+                      setIsSearchOpen(false);
+                    }}
+                    className="flex items-center justify-between p-2 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors group"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="text-xs font-semibold text-[#172033] group-hover:text-[#635BFF] truncate">{faq.question}</p>
+                      <p className="text-[11px] text-[#667085] truncate">{faq.answer}</p>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#635BFF] shrink-0" />
                   </div>
                 ))}
               </div>

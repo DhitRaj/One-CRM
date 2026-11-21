@@ -4,21 +4,11 @@ import type { Customer, CustomerStatus, CustomerIntent } from '../../types';
 import { 
   X, 
   Sparkles, 
-  Mail, 
-  Phone, 
-  Building, 
-  Calendar, 
-  Tag, 
-  MessageSquare, 
-  CheckSquare, 
   Plus, 
   Trash2, 
   Edit3,
-  Bookmark,
   Clock,
-  AlertCircle,
-  Flame,
-  Check
+  AlertCircle
 } from 'lucide-react';
 import { ChannelBadge, IntentBadge, CustomerStatusBadge, PriorityBadge } from '../common/Badge';
 import { Button } from '../common/Button';
@@ -32,8 +22,7 @@ export const CustomerDetailDrawer: React.FC<{ customer: Customer; onClose: () =>
     addTask, 
     conversations, 
     setActiveConversationId, 
-    setActiveTab,
-    addToast 
+    setActiveTab
   } = useApp();
 
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'memory' | 'timeline' | 'tasks'>('overview');

@@ -3,14 +3,11 @@ import { useApp } from '../../context/AppContext';
 import { 
   Sparkles, 
   RefreshCw, 
-  ArrowUpRight, 
-  CheckCircle2, 
   AlertTriangle, 
   MessageSquare, 
   Users, 
   Flame, 
   Clock, 
-  ChevronRight, 
   Calendar, 
   ArrowRight,
   TrendingUp,
@@ -24,7 +21,6 @@ import { PriorityBadge, IntentBadge, ChannelBadge } from '../common/Badge';
 export const OverviewDashboard: React.FC = () => {
   const { 
     customers, 
-    conversations, 
     tasks, 
     activities, 
     analytics,
@@ -33,7 +29,6 @@ export const OverviewDashboard: React.FC = () => {
     generateAIBrief, 
     setActiveTab, 
     setActiveConversationId,
-    toggleTaskStatus,
     setSelectedCustomerId 
   } = useApp();
 
@@ -42,7 +37,6 @@ export const OverviewDashboard: React.FC = () => {
 
   const pendingTasks = tasks.filter((t) => t.status === 'pending');
   const highIntentCustomers = customers.filter((c) => c.intent === 'high');
-  const urgentConversations = conversations.filter((c) => c.priority === 'high' || c.status === 'needs_attention');
 
   const kpis = [
     {

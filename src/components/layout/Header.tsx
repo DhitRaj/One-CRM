@@ -6,7 +6,6 @@ import {
   HelpCircle, 
   ChevronRight, 
   Sparkles, 
-  Check, 
   ExternalLink,
   ShieldCheck,
   Zap,

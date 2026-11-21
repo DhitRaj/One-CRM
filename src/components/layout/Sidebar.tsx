@@ -93,44 +93,54 @@ export const Sidebar: React.FC = () => {
   ];
 
   return (
-    <aside
-      className={`relative flex flex-col h-screen border-r border-[#E5E7EB] bg-white transition-all duration-200 select-none z-30 ${
-        sidebarCollapsed ? 'w-[68px]' : 'w-[250px]'
-      }`}
-    >
-      {/* Brand Header */}
-      <div className="h-14 border-b border-[#E5E7EB] px-3.5 flex items-center justify-between">
-        {!sidebarCollapsed ? (
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#635BFF] flex items-center justify-center text-white shadow-xs shrink-0">
+    <>
+      {/* Mobile Drawer Backdrop */}
+      {!sidebarCollapsed && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs z-40 lg:hidden animate-in fade-in duration-150"
+          onClick={() => setSidebarCollapsed(true)}
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 lg:static flex flex-col h-screen border-r border-[#E5E7EB] bg-white transition-all duration-200 select-none ${
+          sidebarCollapsed
+            ? '-translate-x-full lg:translate-x-0 lg:w-[68px]'
+            : 'translate-x-0 w-[260px]'
+        }`}
+      >
+        {/* Brand Header */}
+        <div className="h-14 border-b border-[#E5E7EB] px-3.5 flex items-center justify-between">
+          {!sidebarCollapsed ? (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#635BFF] flex items-center justify-center text-white shadow-xs shrink-0">
+                <BrainCircuit className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-sm tracking-tight text-[#172033]">NEXORA</span>
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-[#635BFF]/10 text-[#635BFF] border border-[#635BFF]/20 uppercase">
+                    BRAIN
+                  </span>
+                </div>
+                <p className="text-[10px] text-[#667085] truncate font-medium">Business Intelligence OS</p>
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto w-8 h-8 rounded-lg bg-[#635BFF] flex items-center justify-center text-white shadow-xs">
               <BrainCircuit className="w-4.5 h-4.5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-sm tracking-tight text-[#172033]">NEXORA</span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-[#635BFF]/10 text-[#635BFF] border border-[#635BFF]/20 uppercase">
-                  BRAIN
-                </span>
-              </div>
-              <p className="text-[10px] text-[#667085] truncate font-medium">Business Intelligence OS</p>
-            </div>
-          </div>
-        ) : (
-          <div className="mx-auto w-8 h-8 rounded-lg bg-[#635BFF] flex items-center justify-center text-white shadow-xs">
-            <BrainCircuit className="w-4.5 h-4.5" />
-          </div>
-        )}
+          )}
 
-        <button
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className={`p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer ${
-            sidebarCollapsed ? 'hidden' : 'block'
-          }`}
-          title="Collapse Sidebar"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-      </div>
+          <button
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+            title="Collapse Sidebar"
+            aria-label="Toggle Sidebar"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        </div>
 
       {/* Workspace Switcher */}
       {!sidebarCollapsed && (
@@ -177,7 +187,12 @@ export const Sidebar: React.FC = () => {
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => {
+                setActiveTab(item.id);
+                if (window.innerWidth < 1024) {
+                  setSidebarCollapsed(true);
+                }
+              }}
               title={sidebarCollapsed ? item.label : undefined}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer group relative ${
                 isActive
@@ -266,5 +281,6 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
     </aside>
+  </>
   );
 };

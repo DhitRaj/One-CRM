@@ -2,23 +2,15 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
   Search, 
-  Plus, 
-  Filter, 
   MessageSquare, 
   ChevronRight, 
   UserPlus, 
-  Phone, 
-  Mail, 
-  MoreHorizontal,
-  Flame,
-  Clock,
   ArrowUpDown
 } from 'lucide-react';
 import { ChannelBadge, IntentBadge, CustomerStatusBadge } from '../common/Badge';
 import { Button } from '../common/Button';
 import { AddCustomerModal } from './AddCustomerModal';
 import { CustomerDetailDrawer } from './CustomerDetailDrawer';
-import type { Customer } from '../../types';
 
 export const CustomerListView: React.FC = () => {
   const { 
@@ -34,26 +26,36 @@ export const CustomerListView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [intentFilter, setIntentFilter] = useState<string>('all');
   const [channelFilter, setChannelFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'name' | 'intent'>('recent');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
 
-  // Filter logic
-  const filteredCustomers = customers.filter((cust) => {
-    if (statusFilter !== 'all' && cust.status !== statusFilter) return false;
-    if (intentFilter !== 'all' && cust.intent !== intentFilter) return false;
-    if (channelFilter !== 'all' && cust.sourceChannel !== channelFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      return (
-        cust.name.toLowerCase().includes(q) ||
-        cust.email.toLowerCase().includes(q) ||
-        cust.phone.includes(q) ||
-        (cust.company && cust.company.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
+  // Filter & sort logic
+  const filteredCustomers = customers
+    .filter((cust) => {
+      if (statusFilter !== 'all' && cust.status !== statusFilter) return false;
+      if (intentFilter !== 'all' && cust.intent !== intentFilter) return false;
+      if (channelFilter !== 'all' && cust.sourceChannel !== channelFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        return (
+          cust.name.toLowerCase().includes(q) ||
+          cust.email.toLowerCase().includes(q) ||
+          cust.phone.includes(q) ||
+          (cust.company && cust.company.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'intent') {
+        const score: Record<string, number> = { high: 4, complaint: 3, medium: 2, support: 1, low: 0 };
+        return (score[b.intent] || 0) - (score[a.intent] || 0);
+      }
+      return 0;
+    });
 
   return (
     <div className="p-4 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -121,6 +123,7 @@ export const CustomerListView: React.FC = () => {
             value={channelFilter}
             onChange={(e) => setChannelFilter(e.target.value)}
             className="text-xs border border-[#E5E7EB] rounded-lg px-2.5 py-1.5 bg-slate-50 text-[#172033] outline-none"
+            aria-label="Filter by channel"
           >
             <option value="all">All Channels</option>
             <option value="whatsapp">WhatsApp</option>
@@ -130,6 +133,21 @@ export const CustomerListView: React.FC = () => {
             <option value="instagram">Instagram</option>
             <option value="facebook">Facebook</option>
           </select>
+
+          {/* Sort By Selector */}
+          <div className="flex items-center gap-1.5 border border-[#E5E7EB] rounded-lg px-2 py-1 bg-slate-50 text-xs text-slate-600">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="bg-transparent text-xs text-[#172033] outline-none font-medium"
+              aria-label="Sort customers"
+            >
+              <option value="recent">Sort: Most Recent</option>
+              <option value="name">Sort: Name (A-Z)</option>
+              <option value="intent">Sort: Highest Intent</option>
+            </select>
+          </div>
         </div>
       </div>
 

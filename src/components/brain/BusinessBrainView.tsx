@@ -16,13 +16,10 @@ import {
   Sparkles, 
   Check, 
   AlertTriangle, 
-  ExternalLink,
-  Tag,
-  Clock,
-  Layers,
+  Clock, 
   Sliders
 } from 'lucide-react';
-import type { Product, FAQ, Policy, AIInstructionConfig } from '../../types';
+import type { Product, FAQ, AIInstructionConfig } from '../../types';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
 
@@ -44,8 +41,7 @@ export const BusinessBrainView: React.FC = () => {
     addDocument,
     deleteDocument,
     aiInstructions,
-    updateAIInstructions,
-    addToast
+    updateAIInstructions
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'products' | 'faqs' | 'policies' | 'documents' | 'instructions'>('instructions');
@@ -724,7 +720,14 @@ ${instructionsState.escalationTriggers.map((e) => `- ${e}`).join('\n')}`}
       {/* 5. DOCUMENTS SECTION */}
       {activeTab === 'documents' && (
         <div className="space-y-4">
-          <div className="p-6 rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/20 text-center space-y-2">
+          <div 
+            onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(e) => { e.preventDefault(); setDragActive(false); handleSimulatedFileUpload(); }}
+            className={`p-6 rounded-xl border-2 border-dashed transition-colors text-center space-y-2 ${
+              dragActive ? 'border-[#635BFF] bg-indigo-50/50 scale-[1.01]' : 'border-indigo-200 bg-indigo-50/20'
+            }`}
+          >
             <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#635BFF] mx-auto shadow-2xs">
               <UploadCloud className="w-5 h-5" />
             </div>

@@ -11,15 +11,11 @@ import {
   Trash2, 
   Edit3, 
   User, 
-  ArrowRight,
-  Filter,
-  Flame,
-  Phone,
-  FileText,
-  HelpCircle,
+  Phone, 
+  FileText, 
   Sparkles
 } from 'lucide-react';
-import type { Task, PriorityLevel, TaskStatus, TaskType } from '../../types';
+import type { Task, TaskType } from '../../types';
 import { PriorityBadge, TaskStatusBadge } from '../common/Badge';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
@@ -38,6 +34,8 @@ export const TaskListView: React.FC = () => {
     conversations
   } = useApp();
 
+  const [todayStr] = useState(() => new Date().toISOString().split('T')[0]);
+
   const [activeView, setActiveView] = useState<'all' | 'today' | 'upcoming' | 'overdue' | 'completed'>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
@@ -50,10 +48,8 @@ export const TaskListView: React.FC = () => {
   const [selectedCustomer, setSelectedCustomer] = useState('');
   const [taskType, setTaskType] = useState<TaskType>('follow_up');
   const [taskPriority, setTaskPriority] = useState<any>('high');
-  const [taskDueDate, setTaskDueDate] = useState(new Date().toISOString().split('T')[0]);
+  const [taskDueDate, setTaskDueDate] = useState(todayStr);
   const [taskAssignee, setTaskAssignee] = useState('Alex Morgan');
-
-  const todayStr = new Date().toISOString().split('T')[0];
 
   // Filtering
   const filteredTasks = tasks.filter((task) => {

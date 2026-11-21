@@ -11,12 +11,7 @@ import {
   Phone, 
   Globe, 
   Mail, 
-  Check, 
-  AlertCircle, 
-  Save, 
-  ExternalLink,
-  Lock,
-  Key,
+  Key, 
   Smartphone
 } from 'lucide-react';
 import { InstagramIcon, FacebookIcon } from '../common/SocialIcons';
@@ -27,6 +22,11 @@ export const SettingsView: React.FC = () => {
   const { businessProfile, updateBusinessProfile, addToast } = useApp();
 
   const [activeTab, setActiveTab] = useState<'channels' | 'workspace' | 'team' | 'ai' | 'notifications' | 'security'>('channels');
+
+  // Workspace form state
+  const [wsName, setWsName] = useState(businessProfile.name);
+  const [wsTimezone, setWsTimezone] = useState(businessProfile.timeZone);
+  const [wsEmail, setWsEmail] = useState(businessProfile.email);
 
   // Selected Channel for Connect Modal
   const [selectedChannelForModal, setSelectedChannelForModal] = useState<any | null>(null);
@@ -197,29 +197,42 @@ export const SettingsView: React.FC = () => {
               <label className="text-[11px] font-semibold text-slate-600 block mb-1">Organization Title</label>
               <input
                 type="text"
-                defaultValue={businessProfile.name}
-                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none"
+                value={wsName}
+                onChange={(e) => setWsName(e.target.value)}
+                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none focus:border-[#635BFF]"
               />
             </div>
             <div>
               <label className="text-[11px] font-semibold text-slate-600 block mb-1">Default Operating Timezone</label>
               <input
                 type="text"
-                defaultValue={businessProfile.timeZone}
-                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none"
+                value={wsTimezone}
+                onChange={(e) => setWsTimezone(e.target.value)}
+                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none focus:border-[#635BFF]"
               />
             </div>
             <div>
               <label className="text-[11px] font-semibold text-slate-600 block mb-1">Contact Concierge Email</label>
               <input
                 type="email"
-                defaultValue={businessProfile.email}
-                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none"
+                value={wsEmail}
+                onChange={(e) => setWsEmail(e.target.value)}
+                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none focus:border-[#635BFF]"
               />
             </div>
           </div>
           <div className="pt-3 border-t border-slate-100 flex justify-end">
-            <Button size="sm" variant="primary" onClick={() => addToast({ title: 'Workspace Updated', type: 'success' })}>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                updateBusinessProfile({
+                  name: wsName,
+                  timeZone: wsTimezone,
+                  email: wsEmail
+                });
+              }}
+            >
               Save Workspace
             </Button>
           </div>
