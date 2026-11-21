@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { 
   Search, 
   Bell, 
   HelpCircle, 
   ChevronRight, 
   Sparkles, 
-  ExternalLink,
-  ShieldCheck,
-  Zap,
-  Menu
+  ExternalLink, 
+  ShieldCheck, 
+  Zap, 
+  Menu,
+  Database,
+  Cloud,
+  LogOut,
+  LogIn,
+  RefreshCw
 } from 'lucide-react';
 import type { ActiveNavTab } from '../../types';
 
@@ -23,8 +29,12 @@ export const Header: React.FC = () => {
     markAllNotificationsAsRead,
     setSidebarCollapsed,
     setActiveConversationId,
-    sidebarCollapsed
+    sidebarCollapsed,
+    setIsAuthModalOpen,
+    isBackendSyncing
   } = useApp();
+
+  const { user, currentWorkspace, isDemoMode, isConfigured, signOut } = useAuth();
 
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -67,6 +77,28 @@ export const Header: React.FC = () => {
 
       {/* Right: Search, Notifications, Help & Profile */}
       <div className="flex items-center gap-2.5">
+        {/* Backend State Indicator */}
+        {isBackendSyncing ? (
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
+            <RefreshCw className="w-3 h-3 animate-spin text-[#635BFF]" />
+            <span className="text-[11px]">Syncing...</span>
+          </div>
+        ) : !isDemoMode && isConfigured ? (
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
+            <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="text-[11px] font-semibold">Supabase Connected</span>
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsAuthModalOpen(true)}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-amber-200 text-xs font-medium transition-colors cursor-pointer"
+            title="Running in local state. Click to connect or authenticate Supabase."
+          >
+            <Database className="w-3.5 h-3.5 text-amber-600" />
+            <span className="text-[11px] font-semibold">Demo Mode</span>
+          </button>
+        )}
+
         {/* Global Search Button */}
         <button
           onClick={() => setIsSearchOpen(true)}
@@ -141,11 +173,11 @@ export const Header: React.FC = () => {
                       }
                       setNotificationOpen(false);
                     }}
-                    className={`p-3.5 hover:bg-slate-50 cursor-pointer transition-colors flex items-start gap-3 ${
-                      !notif.read ? 'bg-indigo-50/20' : ''
+                    className={`px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3 ${
+                      !notif.read ? 'bg-indigo-50/30' : ''
                     }`}
                   >
-                    <div className="p-1.5 rounded-lg bg-slate-100 shrink-0 mt-0.5">
+                    <div className="mt-0.5 p-1.5 rounded-lg bg-slate-100 shrink-0">
                       {notif.type === 'lead' ? (
                         <Sparkles className="w-3.5 h-3.5 text-[#635BFF]" />
                       ) : notif.type === 'urgent' ? (
@@ -188,7 +220,7 @@ export const Header: React.FC = () => {
             <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-[#E5E7EB] p-4 z-50 text-xs">
               <h4 className="font-semibold text-[#172033] mb-1">NEXORA Phase 1 Master Guide</h4>
               <p className="text-[11px] text-[#667085] mb-3 leading-relaxed">
-                You are running the Business Brain operating interface. All state updates (Products, FAQs, Customers, Tasks) persist in local browser storage.
+                You are running the Business Brain operating interface. Backend data synchronization is powered by Supabase PostgreSQL with multi-tenant RLS.
               </p>
               <div className="space-y-1.5 pt-2 border-t border-slate-100">
                 <a
@@ -238,28 +270,63 @@ export const Header: React.FC = () => {
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-[#E5E7EB] py-1.5 z-50 text-xs">
-              <div className="px-3.5 py-2 border-b border-slate-100">
-                <p className="font-semibold text-[#172033]">Alex Morgan</p>
-                <p className="text-[11px] text-[#667085]">Lead Operator & Architect</p>
+            <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-[#E5E7EB] py-1.5 z-50 text-xs animate-in fade-in zoom-in-95 duration-100">
+              <div className="px-3.5 py-2.5 border-b border-slate-100">
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold text-[#172033] truncate">
+                    {user?.user_metadata?.full_name || 'Alex Morgan'}
+                  </p>
+                  <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-indigo-50 text-[#635BFF]">
+                    {currentWorkspace?.role || 'Owner'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#667085] truncate mt-0.5">
+                  {user?.email || 'Local Demo Account'}
+                </p>
+                <p className="text-[10px] text-slate-400 font-medium mt-1 truncate">
+                  Workspace: {currentWorkspace?.name || 'NEXORA HQ'}
+                </p>
               </div>
+
               <div className="py-1">
                 <button
                   onClick={() => { setActiveTab('settings'); setProfileOpen(false); }}
-                  className="w-full text-left px-3.5 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-[#635BFF] flex items-center justify-between"
+                  className="w-full text-left px-3.5 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-[#635BFF] flex items-center justify-between cursor-pointer"
                 >
                   <span>Settings & Preferences</span>
                 </button>
                 <button
                   onClick={() => { setActiveTab('brain'); setProfileOpen(false); }}
-                  className="w-full text-left px-3.5 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-[#635BFF]"
+                  className="w-full text-left px-3.5 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-[#635BFF] cursor-pointer"
                 >
                   <span>Knowledge Base Rules</span>
                 </button>
               </div>
-              <div className="border-t border-slate-100 pt-1 px-3.5 py-1 text-[10px] text-slate-400 flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                <span>Phase 1 Architecture Active</span>
+
+              <div className="border-t border-slate-100 pt-1">
+                {user ? (
+                  <button
+                    onClick={() => {
+                      signOut();
+                      setProfileOpen(false);
+                    }}
+                    className="w-full text-left px-3.5 py-1.5 text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setIsAuthModalOpen(true);
+                      setProfileOpen(false);
+                    }}
+                    className="w-full text-left px-3.5 py-1.5 text-[#635BFF] hover:bg-indigo-50 flex items-center gap-2 cursor-pointer font-medium"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In / Connect Backend</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

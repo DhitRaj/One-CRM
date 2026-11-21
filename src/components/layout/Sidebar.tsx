@@ -1,22 +1,24 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import type { ActiveNavTab } from '../../types';
-import {
-  LayoutDashboard,
-  Inbox,
-  Users,
-  BrainCircuit,
-  CheckSquare,
-  Zap,
-  BarChart3,
-  Settings,
-  ChevronLeft,
+import { useAuth } from '../../context/AuthContext';
+import { 
+  LayoutDashboard, 
+  Inbox, 
+  Users, 
+  BrainCircuit, 
+  CheckSquare, 
+  Zap, 
+  BarChart3, 
+  Settings, 
+  ChevronLeft, 
   ChevronRight,
-  HelpCircle,
+  ChevronDown,
   Building2,
   Check,
-  ChevronDown
+  Plus,
+  HelpCircle
 } from 'lucide-react';
+import type { ActiveNavTab } from '../../types';
 
 export const Sidebar: React.FC = () => {
   const { 
@@ -27,17 +29,20 @@ export const Sidebar: React.FC = () => {
     conversations,
     tasks,
     customers,
-    businessProfile
+    businessProfile,
+    setIsAuthModalOpen
   } = useApp();
 
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState('NEXORA HQ — Main Operations');
+  const {
+    user,
+    workspaces,
+    currentWorkspace,
+    switchWorkspace,
+    createWorkspace,
+    isDemoMode
+  } = useAuth();
 
-  const workspaces = [
-    'NEXORA HQ — Main Operations',
-    'Lexington Flagship Showroom',
-    'Commercial Retrofit Division'
-  ];
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
 
   const unreadConversations = conversations.filter((c) => c.unread).length;
   const pendingTasks = tasks.filter((t) => t.status === 'pending').length;
@@ -92,6 +97,14 @@ export const Sidebar: React.FC = () => {
     }
   ];
 
+  const handleCreateWorkspacePrompt = async () => {
+    const wsName = window.prompt('Enter new business workspace name:');
+    if (wsName && wsName.trim()) {
+      await createWorkspace(wsName.trim());
+      setWorkspaceMenuOpen(false);
+    }
+  };
+
   return (
     <>
       {/* Mobile Drawer Backdrop */}
@@ -99,6 +112,7 @@ export const Sidebar: React.FC = () => {
         <div
           className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs z-40 lg:hidden animate-in fade-in duration-150"
           onClick={() => setSidebarCollapsed(true)}
+          aria-hidden="true"
         />
       )}
 
@@ -151,37 +165,53 @@ export const Sidebar: React.FC = () => {
           >
             <div className="flex items-center gap-2 min-w-0">
               <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span className="text-xs font-medium text-[#172033] truncate">{activeWorkspace}</span>
+              <span className="text-xs font-medium text-[#172033] truncate">
+                {currentWorkspace?.name || 'NEXORA HQ'}
+              </span>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
           </button>
 
           {/* Workspace Dropdown */}
           {workspaceMenuOpen && (
-            <div className="absolute top-12 left-3 right-3 bg-white rounded-lg border border-[#E5E7EB] shadow-lg py-1 z-50">
+            <div className="absolute top-12 left-3 right-3 bg-white rounded-lg border border-[#E5E7EB] shadow-lg py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
               <p className="px-3 py-1 text-[10px] uppercase font-semibold text-slate-400 tracking-wider">
                 Workspaces
               </p>
               {workspaces.map((ws) => (
                 <div
-                  key={ws}
+                  key={ws.id}
                   onClick={() => {
-                    setActiveWorkspace(ws);
+                    switchWorkspace(ws.id);
                     setWorkspaceMenuOpen(false);
                   }}
                   className="flex items-center justify-between px-3 py-1.5 text-xs text-[#172033] hover:bg-slate-50 cursor-pointer"
                 >
-                  <span className="truncate">{ws}</span>
-                  {activeWorkspace === ws && <Check className="w-3.5 h-3.5 text-[#635BFF]" />}
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="truncate">{ws.name}</span>
+                    <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-slate-100 text-slate-500 font-semibold">
+                      {ws.role}
+                    </span>
+                  </div>
+                  {currentWorkspace?.id === ws.id && <Check className="w-3.5 h-3.5 text-[#635BFF] shrink-0" />}
                 </div>
               ))}
+              <div className="border-t border-[#E5E7EB] mt-1 pt-1">
+                <button 
+                  onClick={handleCreateWorkspacePrompt}
+                  className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#635BFF] hover:bg-indigo-50 font-medium cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Workspace</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Main Navigation Items */}
-      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
+      {/* Navigation Items */}
+      <nav className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto">
         {navItems.map((item) => {
           const isActive = activeTab === item.id;
           return (
@@ -189,34 +219,39 @@ export const Sidebar: React.FC = () => {
               key={item.id}
               onClick={() => {
                 setActiveTab(item.id);
+                // On mobile, collapse sidebar when a route is clicked
                 if (window.innerWidth < 1024) {
                   setSidebarCollapsed(true);
                 }
               }}
               title={sidebarCollapsed ? item.label : undefined}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer group relative ${
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer relative group ${
                 isActive
-                  ? 'bg-[#635BFF]/10 text-[#635BFF] font-semibold'
+                  ? 'bg-indigo-50/70 text-[#635BFF] font-semibold'
                   : 'text-[#667085] hover:text-[#172033] hover:bg-slate-50'
-              } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
+              }`}
             >
-              <span className={isActive ? 'text-[#635BFF]' : 'text-slate-400 group-hover:text-slate-600'}>
+              <div
+                className={`transition-colors shrink-0 ${
+                  isActive ? 'text-[#635BFF]' : 'text-slate-400 group-hover:text-slate-600'
+                }`}
+              >
                 {item.icon}
-              </span>
+              </div>
 
               {!sidebarCollapsed && (
-                <>
-                  <span className="flex-1 text-left truncate">{item.label}</span>
+                <div className="flex-1 flex items-center justify-between min-w-0">
+                  <span className="truncate">{item.label}</span>
                   {item.badge !== undefined && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                      className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full shrink-0 ${
                         item.badgeColor || 'bg-slate-100 text-slate-600'
                       }`}
                     >
                       {item.badge}
                     </span>
                   )}
-                </>
+                </div>
               )}
 
               {/* Active indicator dot when collapsed */}
@@ -257,11 +292,17 @@ export const Sidebar: React.FC = () => {
 
         {/* User Profile Card */}
         <div
-          onClick={() => setActiveTab('settings')}
+          onClick={() => {
+            if (isDemoMode) {
+              setIsAuthModalOpen(true);
+            } else {
+              setActiveTab('settings');
+            }
+          }}
           className={`flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer ${
             sidebarCollapsed ? 'justify-center p-1.5' : ''
           }`}
-          title="Account: Alex Morgan"
+          title={user ? `User: ${user.email}` : 'Demo Mode (Click to authenticate)'}
         >
           <div className="relative shrink-0">
             <img
@@ -269,13 +310,26 @@ export const Sidebar: React.FC = () => {
               alt="Alex Morgan"
               className="w-7 h-7 rounded-full object-cover border border-slate-200"
             />
-            <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
+            <span className={`absolute bottom-0 right-0 w-2 h-2 rounded-full ring-2 ring-white ${
+              !isDemoMode ? 'bg-emerald-500' : 'bg-amber-400'
+            }`} />
           </div>
 
           {!sidebarCollapsed && (
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-[#172033] truncate">Alex Morgan</p>
-              <p className="text-[10px] text-[#667085] truncate">{businessProfile.email}</p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-[#172033] truncate">
+                  {user?.user_metadata?.full_name || 'Alex Morgan'}
+                </p>
+                {isDemoMode && (
+                  <span className="text-[9px] bg-amber-100 text-amber-800 px-1 py-0.2 rounded font-medium">
+                    Demo
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] text-[#667085] truncate">
+                {user?.email || businessProfile.email}
+              </p>
             </div>
           )}
         </div>

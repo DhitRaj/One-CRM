@@ -1,6 +1,8 @@
 import React from 'react';
+import { AuthProvider } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppLayout } from './components/layout/AppLayout';
+import { AuthModal } from './components/auth/AuthModal';
 import { OverviewDashboard } from './components/overview/OverviewDashboard';
 import { InboxView } from './components/inbox/InboxView';
 import { CustomerListView } from './components/customers/CustomerListView';
@@ -11,37 +13,46 @@ import { AnalyticsView } from './components/analytics/AnalyticsView';
 import { SettingsView } from './components/settings/SettingsView';
 
 const MainViewContent: React.FC = () => {
-  const { activeTab } = useApp();
+  const { activeTab, isAuthModalOpen, setIsAuthModalOpen } = useApp();
 
-  switch (activeTab) {
-    case 'overview':
-      return <OverviewDashboard />;
-    case 'inbox':
-      return <InboxView />;
-    case 'customers':
-      return <CustomerListView />;
-    case 'brain':
-      return <BusinessBrainView />;
-    case 'tasks':
-      return <TaskListView />;
-    case 'automations':
-      return <AutomationsView />;
-    case 'analytics':
-      return <AnalyticsView />;
-    case 'settings':
-      return <SettingsView />;
-    default:
-      return <OverviewDashboard />;
-  }
+  return (
+    <>
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
+      {(() => {
+        switch (activeTab) {
+          case 'overview':
+            return <OverviewDashboard />;
+          case 'inbox':
+            return <InboxView />;
+          case 'customers':
+            return <CustomerListView />;
+          case 'brain':
+            return <BusinessBrainView />;
+          case 'tasks':
+            return <TaskListView />;
+          case 'automations':
+            return <AutomationsView />;
+          case 'analytics':
+            return <AnalyticsView />;
+          case 'settings':
+            return <SettingsView />;
+          default:
+            return <OverviewDashboard />;
+        }
+      })()}
+    </>
+  );
 };
 
 export function App() {
   return (
-    <AppProvider>
-      <AppLayout>
-        <MainViewContent />
-      </AppLayout>
-    </AppProvider>
+    <AuthProvider>
+      <AppProvider>
+        <AppLayout>
+          <MainViewContent />
+        </AppLayout>
+      </AppProvider>
+    </AuthProvider>
   );
 }
 

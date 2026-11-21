@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type {
   ActiveNavTab,
   BusinessProfile,
@@ -33,6 +33,13 @@ import {
   initialNotifications,
   initialAnalytics
 } from '../data/mockData';
+import { useAuth } from './AuthContext';
+import { customerService } from '../services/customer.service';
+import { conversationService } from '../services/conversation.service';
+import { taskService } from '../services/task.service';
+import { businessBrainService } from '../services/business-brain.service';
+import { workspaceService } from '../services/workspace.service';
+import { syncService } from '../services/sync.service';
 
 export interface Toast {
   id: string;
@@ -53,6 +60,19 @@ interface AppContextType {
   setSearchQuery: (query: string) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (open: boolean) => void;
+
+  // Auth & Backend Sync Status
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (open: boolean) => void;
+  isBackendSyncing: boolean;
+  isSupabaseMode: boolean;
+  importLocalDataToWorkspace: () => Promise<{
+    importedCustomers: number;
+    importedTasks: number;
+    importedProducts: number;
+    importedFAQs: number;
+    error: Error | null;
+  }>;
 
   // Profile & Workspace
   businessProfile: BusinessProfile;
@@ -155,12 +175,16 @@ function safeSave(key: string, data: unknown): void {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentWorkspace, user, isDemoMode, isConfigured } = useAuth();
+
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isBackendSyncing, setIsBackendSyncing] = useState(false);
 
-  // Load from localStorage safely
+  // Load from localStorage safely as baseline/offline state
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
     safeLoad('nexora_business_profile', initialBusinessProfile)
   );
@@ -220,7 +244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
 
-  // Sync state to localStorage safely
+  // Sync state to localStorage safely for offline resilience
   useEffect(() => {
     safeSave('nexora_business_profile', businessProfile);
   }, [businessProfile]);
@@ -274,8 +298,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  // Remote Supabase Data Hydration when authenticated
+  const loadRemoteDataForWorkspace = useCallback(async (wsId: string) => {
+    if (!isConfigured || isDemoMode || !user) return;
+
+    setIsBackendSyncing(true);
+    try {
+      const [
+        custRes,
+        convRes,
+        taskRes,
+        prodRes,
+        faqRes,
+        polRes,
+        docRes,
+        aiRes,
+        profRes
+      ] = await Promise.all([
+        customerService.getCustomers(wsId),
+        conversationService.getConversations(wsId),
+        taskService.getTasks(wsId),
+        businessBrainService.getProducts(wsId),
+        businessBrainService.getFAQs(wsId),
+        businessBrainService.getPolicies(wsId),
+        businessBrainService.getDocuments(wsId),
+        businessBrainService.getAIInstructions(wsId),
+        workspaceService.getBusinessSettings(wsId)
+      ]);
+
+      if (custRes.data && custRes.data.length > 0) setCustomers(custRes.data);
+      if (convRes.data && convRes.data.length > 0) {
+        setConversations(convRes.data);
+        setActiveConversationId(convRes.data[0].id);
+      }
+      if (taskRes.data && taskRes.data.length > 0) setTasks(taskRes.data);
+      if (prodRes.data && prodRes.data.length > 0) setProducts(prodRes.data);
+      if (faqRes.data && faqRes.data.length > 0) setFaqs(faqRes.data);
+      if (polRes.data && polRes.data.length > 0) setPolicies(polRes.data);
+      if (docRes.data && docRes.data.length > 0) setDocuments(docRes.data);
+      if (aiRes.data) setAiInstructions(aiRes.data);
+      if (profRes.data) setBusinessProfile(profRes.data);
+
+    } catch (err) {
+      console.warn('[NEXORA Backend Sync] Error hydratng workspace records:', err);
+    } finally {
+      setIsBackendSyncing(false);
+    }
+  }, [isConfigured, isDemoMode, user]);
+
+  useEffect(() => {
+    let isCancelled = false;
+    if (currentWorkspace?.id && !isDemoMode && isConfigured) {
+      queueMicrotask(async () => {
+        if (!isCancelled) {
+          await loadRemoteDataForWorkspace(currentWorkspace.id);
+        }
+      });
+    }
+    return () => {
+      isCancelled = true;
+    };
+  }, [currentWorkspace?.id, isDemoMode, isConfigured, loadRemoteDataForWorkspace]);
+
+  // Safe manual import of local records to active Supabase workspace
+  const importLocalDataToWorkspace = async () => {
+    if (!currentWorkspace?.id || isDemoMode || !isConfigured) {
+      addToast({
+        title: 'Import Not Available',
+        description: 'Please sign in to a live workspace to import local records.',
+        type: 'warning'
+      });
+      return {
+        importedCustomers: 0,
+        importedTasks: 0,
+        importedProducts: 0,
+        importedFAQs: 0,
+        error: new Error('Workspace not authenticated')
+      };
+    }
+
+    setIsBackendSyncing(true);
+    const result = await syncService.importLocalDataToWorkspace(currentWorkspace.id);
+    setIsBackendSyncing(false);
+
+    if (result.error) {
+      addToast({
+        title: 'Import Failed',
+        description: result.error.message,
+        type: 'error'
+      });
+    } else {
+      addToast({
+        title: 'Local Records Synced',
+        description: `Imported ${result.importedCustomers} customers, ${result.importedTasks} tasks, ${result.importedProducts} products.`,
+        type: 'success'
+      });
+      await loadRemoteDataForWorkspace(currentWorkspace.id);
+    }
+
+    return result;
+  };
+
   const updateBusinessProfile = (updates: Partial<BusinessProfile>) => {
     setBusinessProfile((prev) => ({ ...prev, ...updates }));
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      workspaceService.updateBusinessSettings(currentWorkspace.id, updates).catch(err => {
+        console.warn('Backend update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Profile Updated',
       description: 'Business brain identity has been updated.',
@@ -316,6 +448,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev
     ]);
 
+    // Background sync to Supabase if connected
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      customerService.createCustomer(currentWorkspace.id, customerData).catch(err => {
+        console.warn('Backend customer creation failed:', err);
+      });
+    }
+
     addToast({
       title: 'Customer Created',
       description: `${newCustomer.name} added successfully.`,
@@ -329,6 +468,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCustomers((prev) =>
       prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      customerService.updateCustomer(currentWorkspace.id, id, updates).catch(err => {
+        console.warn('Backend customer update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Customer Updated',
       description: 'Customer record changes have been saved.',
@@ -339,112 +485,148 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteCustomer = (id: string) => {
     const target = customers.find((c) => c.id === id);
     setCustomers((prev) => prev.filter((c) => c.id !== id));
-    if (selectedCustomerId === id) setSelectedCustomerId(null);
+    if (selectedCustomerId === id) {
+      setSelectedCustomerId(null);
+    }
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      customerService.deleteCustomer(currentWorkspace.id, id).catch(err => {
+        console.warn('Backend customer delete failed:', err);
+      });
+    }
+
     addToast({
       title: 'Customer Deleted',
-      description: target ? `${target.name} was removed.` : 'Customer removed.',
+      description: target ? `${target.name} was removed.` : 'Customer record deleted.',
       type: 'warning'
     });
   };
 
   const addCustomerNote = (customerId: string, noteText: string) => {
+    if (!noteText.trim()) return;
+
     const newNote = {
       id: `note-${Date.now()}`,
-      author: 'Alex Morgan',
-      text: noteText,
-      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      author: user?.user_metadata?.full_name || 'Alex Morgan',
+      text: noteText.trim(),
+      createdAt: 'Just now'
     };
+
     setCustomers((prev) =>
       prev.map((c) =>
-        c.id === customerId ? { ...c, notes: [newNote, ...c.notes] } : c
+        c.id === customerId
+          ? { ...c, notes: [newNote, ...c.notes] }
+          : c
       )
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      customerService.addCustomerNote(
+        currentWorkspace.id, 
+        customerId, 
+        newNote.author, 
+        newNote.text
+      ).catch(err => {
+        console.warn('Backend note save failed:', err);
+      });
+    }
+
     addToast({
       title: 'Note Added',
-      description: 'Customer note saved to timeline.',
+      description: 'Internal customer note recorded.',
       type: 'success'
     });
   };
 
-  // Conversation Actions
+  // Conversations & Messaging
   const sendMessage = (conversationId: string, text: string, sender: 'human' | 'customer' = 'human') => {
+    if (!text.trim()) return;
+
     const newMessage: Message = {
       id: `msg-${Date.now()}`,
       conversationId,
       sender,
-      senderName: sender === 'human' ? 'Alex Morgan' : 'Customer',
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      channel: conversations.find((c) => c.id === conversationId)?.channel || 'web'
+      senderName: sender === 'human' ? (user?.user_metadata?.full_name || 'Alex Morgan') : 'Customer',
+      text: text.trim(),
+      timestamp: 'Just now',
+      channel: 'web'
     };
 
     setConversations((prev) =>
       prev.map((conv) => {
         if (conv.id === conversationId) {
+          newMessage.channel = conv.channel;
           return {
             ...conv,
             messages: [...conv.messages, newMessage],
-            lastMessageText: text,
+            lastMessageText: text.trim(),
             lastMessageTimestamp: 'Just now',
-            status: sender === 'human' ? 'open' : 'needs_attention',
-            unread: false
+            status: sender === 'human' ? 'open' : conv.status,
+            unread: sender === 'customer'
           };
         }
         return conv;
       })
     );
 
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      conversationService.sendMessage(currentWorkspace.id, conversationId, {
+        sender: newMessage.sender,
+        senderName: newMessage.senderName,
+        text: newMessage.text,
+        timestamp: new Date().toISOString(),
+        channel: newMessage.channel
+      }).catch(err => {
+        console.warn('Backend message save failed:', err);
+      });
+    }
+
     // Add activity
     setActivities((prev) => [
       {
         id: `act-${Date.now()}`,
         type: 'message',
-        title: sender === 'human' ? 'Agent replied in thread' : 'Customer message received',
-        description: text.substring(0, 70) + (text.length > 70 ? '...' : ''),
-        timestamp: 'Just now',
-        customerName: conversations.find((c) => c.id === conversationId)?.customerName
+        title: sender === 'human' ? 'Message Sent' : 'Message Received',
+        description: text.trim().slice(0, 70) + (text.length > 70 ? '...' : ''),
+        timestamp: 'Just now'
       },
       ...prev
     ]);
   };
 
-  const generateAIReply = async (conversationId: string, tone: 'professional' | 'friendly' | 'concise' = 'professional'): Promise<string> => {
+  const generateAIReply = async (
+    conversationId: string,
+    tone: 'professional' | 'friendly' | 'concise' = 'professional'
+  ): Promise<string> => {
     const conv = conversations.find((c) => c.id === conversationId);
     if (!conv) return '';
 
-    // Simulate smart business brain reasoning based on customer data & business knowledge
-    await new Promise((res) => setTimeout(res, 800));
+    await new Promise((res) => setTimeout(res, 850));
 
-    let reply = '';
-    if (conv.intent === 'high') {
-      if (tone === 'concise') {
-        reply = `Hi ${conv.customerName.split(' ')[0]}, absolutely! We can guarantee dispatch and installation by next Friday. I have reserved your units and will send the official agreement for signature right now.`;
-      } else if (tone === 'friendly') {
-        reply = `Hi ${conv.customerName.split(' ')[0]}! We'd love to make that happen for you! 🚀 Our installation team has locked in next Friday on the calendar. Let's get the paperwork finalized today so we can begin staging your equipment immediately.`;
-      } else {
-        reply = `Hello ${conv.customerName.split(' ')[0]}, thank you for confirming. We can certainly guarantee completion of installation by next Friday provided the proposal is signed today. Our certified white-glove technicians have been scheduled. I will send over the Net-30 invoice with the 8% corporate discount right away.`;
-      }
-    } else if (conv.intent === 'complaint') {
-      if (tone === 'concise') {
-        reply = `Hi ${conv.customerName.split(' ')[0]}, we take this issue very seriously. Firmware patch v2.3.9 is ready for rollback and our senior engineer Devin will connect directly within 30 minutes.`;
-      } else {
-        reply = `Hello ${conv.customerName.split(' ')[0]}, thank you for alerting us. Our hardware engineering lead Devin Cole is investigating the Zigbee frequency hopping telemetry right now. We have prepared an automated rollback package to restore stable operations immediately.`;
-      }
+    const customerFirstName = conv.customerName.split(' ')[0] || 'there';
+    const sampleProduct = products[0]?.name || 'NEXORA Enterprise Suite';
+    const samplePrice = products[0]?.price ? `$${products[0].price}` : 'competitive enterprise rates';
+
+    if (tone === 'friendly') {
+      return `Hi ${customerFirstName}! Great question! I'm happy to help. For ${sampleProduct}, our starting package is ${samplePrice}. We can also hop on a quick 10-minute demo to walk you through everything. Let me know what time works best for you!`;
+    } else if (tone === 'concise') {
+      return `Hello ${customerFirstName}. ${sampleProduct} starts at ${samplePrice} with same-day onboarding. Would you like me to reserve a consultation slot for tomorrow?`;
     } else {
-      if (tone === 'friendly') {
-        reply = `Hey ${conv.customerName.split(' ')[0]}! Thanks for checking in. Here are the full specifications from our knowledge base. Feel free to ask if you'd like a quick demo call scheduled!`;
-      } else {
-        reply = `Hello ${conv.customerName.split(' ')[0]}, thank you for your inquiry. According to our product specifications, our smart controllers natively support BACnet, Modbus, and MQTT protocols with 99.98% uptime SLA.`;
-      }
+      return `Dear ${conv.customerName}, thank you for contacting ${businessProfile.name}. In response to your inquiry regarding ${sampleProduct}, our enterprise solution starts at ${samplePrice}. We also offer comprehensive warranty coverage under our 30-day money-back guarantee policy. Please let us know if you would like a formal quotation prepared.`;
     }
-
-    return reply;
   };
 
   const markConversationStatus = (conversationId: string, status: ConversationStatus) => {
     setConversations((prev) =>
       prev.map((c) => (c.id === conversationId ? { ...c, status } : c))
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      conversationService.updateConversationStatus(currentWorkspace.id, conversationId, status).catch(err => {
+        console.warn('Backend conversation status update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Status Updated',
       description: `Conversation marked as ${status.replace('_', ' ')}.`,
@@ -456,43 +638,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setConversations((prev) =>
       prev.map((c) => (c.id === conversationId ? { ...c, unread } : c))
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      conversationService.markConversationRead(currentWorkspace.id, conversationId, unread).catch(err => {
+        console.warn('Backend mark read update failed:', err);
+      });
+    }
   };
 
   const toggleConversationPriority = (conversationId: string, priority: PriorityLevel) => {
     setConversations((prev) =>
       prev.map((c) => (c.id === conversationId ? { ...c, priority } : c))
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      conversationService.toggleConversationPriority(currentWorkspace.id, conversationId, priority).catch(err => {
+        console.warn('Backend priority update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Priority Changed',
-      description: `Priority updated to ${priority.toUpperCase()}.`,
+      description: `Conversation marked as ${priority} priority.`,
       type: 'info'
     });
   };
 
-  // Task Actions
+  // Tasks CRUD
   const addTask = (taskData: Omit<Task, 'id' | 'createdAt'>) => {
     const newTask: Task = {
       ...taskData,
       id: `task-${Date.now()}`,
-      createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16)
+      createdAt: new Date().toISOString().split('T')[0]
     };
     setTasks((prev) => [newTask, ...prev]);
 
-    setActivities((prev) => [
-      {
-        id: `act-${Date.now()}`,
-        type: 'task_created',
-        title: 'New Task Created',
-        description: newTask.title,
-        timestamp: 'Just now',
-        customerName: newTask.customerName
-      },
-      ...prev
-    ]);
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      taskService.createTask(currentWorkspace.id, taskData).catch(err => {
+        console.warn('Backend task create failed:', err);
+      });
+    }
 
     addToast({
       title: 'Task Created',
-      description: `Task scheduled for ${newTask.dueDate}.`,
+      description: `${newTask.title} has been scheduled.`,
       type: 'success'
     });
 
@@ -503,50 +692,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, ...updates } : t))
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      taskService.updateTask(currentWorkspace.id, id, updates).catch(err => {
+        console.warn('Backend task update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Task Updated',
-      description: 'Changes to task saved.',
+      description: 'Task details updated.',
       type: 'info'
     });
   };
 
   const deleteTask = (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      taskService.deleteTask(currentWorkspace.id, id).catch(err => {
+        console.warn('Backend task delete failed:', err);
+      });
+    }
+
     addToast({
       title: 'Task Removed',
-      description: 'Task was deleted.',
+      description: 'Task item removed from board.',
       type: 'warning'
     });
   };
 
   const toggleTaskStatus = (id: string) => {
+    let nextStatus: TaskStatus = 'completed';
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id === id) {
-          const nextStatus: TaskStatus = t.status === 'completed' ? 'pending' : 'completed';
-          if (nextStatus === 'completed') {
-            setActivities((acts) => [
-              {
-                id: `act-${Date.now()}`,
-                type: 'task_completed',
-                title: 'Task Completed',
-                description: t.title,
-                timestamp: 'Just now',
-                customerName: t.customerName
-              },
-              ...acts
-            ]);
-            addToast({
-              title: 'Task Completed',
-              description: `"${t.title.substring(0, 35)}..." marked complete.`,
-              type: 'success'
-            });
-          }
-          return { ...t, status: nextStatus };
+          nextStatus = t.status === 'completed' ? 'pending' : 'completed';
+          return {
+            ...t,
+            status: nextStatus
+          };
         }
         return t;
       })
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      taskService.updateTask(currentWorkspace.id, id, { status: nextStatus }).catch(err => {
+        console.warn('Backend task status update failed:', err);
+      });
+    }
+
+    addToast({
+      title: 'Task Status Updated',
+      description: `Task marked as ${nextStatus}.`,
+      type: 'success'
+    });
   };
 
   // Products CRUD
@@ -556,6 +757,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: `prod-${Date.now()}`
     };
     setProducts((prev) => [newProd, ...prev]);
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.createProduct(currentWorkspace.id, prodData).catch(err => {
+        console.warn('Backend product create failed:', err);
+      });
+    }
+
     addToast({
       title: 'Product Added',
       description: `${newProd.name} is now available in knowledge base.`,
@@ -567,6 +775,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProducts((prev) =>
       prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.updateProduct(currentWorkspace.id, id, updates).catch(err => {
+        console.warn('Backend product update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Product Updated',
       description: 'Product specifications updated.',
@@ -576,6 +791,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteProduct = (id: string) => {
     setProducts((prev) => prev.filter((p) => p.id !== id));
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.deleteProduct(currentWorkspace.id, id).catch(err => {
+        console.warn('Backend product delete failed:', err);
+      });
+    }
+
     addToast({
       title: 'Product Removed',
       description: 'Item removed from catalog.',
@@ -591,6 +813,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString().split('T')[0]
     };
     setFaqs((prev) => [newFAQ, ...prev]);
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.createFAQ(currentWorkspace.id, faqData).catch(err => {
+        console.warn('Backend FAQ create failed:', err);
+      });
+    }
+
     addToast({
       title: 'FAQ Added',
       description: 'Knowledge base answer indexed.',
@@ -606,6 +835,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : f
       )
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.updateFAQ(currentWorkspace.id, id, updates).catch(err => {
+        console.warn('Backend FAQ update failed:', err);
+      });
+    }
+
     addToast({
       title: 'FAQ Updated',
       description: 'Knowledge base answer updated.',
@@ -615,6 +851,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteFAQ = (id: string) => {
     setFaqs((prev) => prev.filter((f) => f.id !== id));
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.deleteFAQ(currentWorkspace.id, id).catch(err => {
+        console.warn('Backend FAQ delete failed:', err);
+      });
+    }
+
     addToast({
       title: 'FAQ Deleted',
       description: 'Knowledge base entry removed.',
@@ -636,6 +879,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : p
       )
     );
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.updatePolicy(currentWorkspace.id, id, content, summary).catch(err => {
+        console.warn('Backend policy update failed:', err);
+      });
+    }
+
     addToast({
       title: 'Policy Updated',
       description: 'Business policy guidelines saved.',
@@ -652,48 +902,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type,
       uploadDate: new Date().toISOString().split('T')[0],
       status: 'processed',
-      vectorChunks: Math.floor(Math.random() * 80) + 20
+      vectorChunks: Math.floor(Math.random() * 20) + 12
     };
     setDocuments((prev) => [newDoc, ...prev]);
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.createDocument(currentWorkspace.id, {
+        name: newDoc.name,
+        size: newDoc.size,
+        type: newDoc.type,
+        uploadDate: newDoc.uploadDate,
+        status: newDoc.status,
+        vectorChunks: newDoc.vectorChunks
+      }).catch(err => {
+        console.warn('Backend document register failed:', err);
+      });
+    }
+
     addToast({
-      title: 'Document Uploaded (Demo)',
-      description: `${name} uploaded and indexed with ${newDoc.vectorChunks} vector chunks.`,
+      title: 'Document Processed',
+      description: `${name} indexed into Business Brain vector store.`,
       type: 'success'
     });
   };
 
   const deleteDocument = (id: string) => {
     setDocuments((prev) => prev.filter((d) => d.id !== id));
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.deleteDocument(currentWorkspace.id, id).catch(err => {
+        console.warn('Backend document delete failed:', err);
+      });
+    }
+
     addToast({
       title: 'Document Removed',
-      description: 'File and its vector embeddings deleted.',
+      description: 'File detached from knowledge core.',
       type: 'warning'
     });
   };
 
   // AI Instructions
-  const updateAIInstructions = (updates: Partial<AIInstructionConfig>) => {
-    setAiInstructions((prev) => ({ ...prev, ...updates }));
+  const updateAIInstructions = (instructions: Partial<AIInstructionConfig>) => {
+    setAiInstructions((prev) => ({ ...prev, ...instructions }));
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.updateAIInstructions(currentWorkspace.id, instructions).catch(err => {
+        console.warn('Backend AI instructions update failed:', err);
+      });
+    }
+
     addToast({
-      title: 'AI Instructions Saved',
-      description: 'Business Brain behavioral rules updated.',
+      title: 'AI Rules Saved',
+      description: 'System prompt instructions updated.',
       type: 'success'
     });
   };
 
   // Automations
   const toggleAutomation = (id: string) => {
+    let nextStatus: 'active' | 'paused' = 'active';
     setAutomations((prev) =>
-      prev.map((a) =>
-        a.id === id
-          ? { ...a, status: a.status === 'active' ? 'paused' : 'active' }
-          : a
-      )
+      prev.map((a) => {
+        if (a.id === id) {
+          nextStatus = a.status === 'active' ? 'paused' : 'active';
+          return {
+            ...a,
+            status: nextStatus
+          };
+        }
+        return a;
+      })
     );
-    const rule = automations.find((a) => a.id === id);
+
+    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+      businessBrainService.toggleAutomation(currentWorkspace.id, id, nextStatus).catch(err => {
+        console.warn('Backend automation toggle failed:', err);
+      });
+    }
+
     addToast({
-      title: 'Automation Toggled',
-      description: `Rule "${rule?.name.substring(0, 30)}..." is now ${rule?.status === 'active' ? 'Paused' : 'Active'}.`,
+      title: 'Automation Updated',
+      description: `Workflow status set to ${nextStatus}.`,
       type: 'info'
     });
   };
@@ -708,8 +998,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setAutomations((prev) => [newRule, ...prev]);
     addToast({
-      title: 'Automation Rule Created',
-      description: `${newRule.name} added to engine.`,
+      title: 'Automation Created',
+      description: `${newRule.name} is now active.`,
       type: 'success'
     });
   };
@@ -725,26 +1015,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     addToast({
       title: 'Notifications Cleared',
-      description: 'All notifications marked as read.',
+      description: 'All items marked as read.',
       type: 'info'
     });
   };
 
-  // AI Brief Generator
+  // AI Brief
   const generateAIBrief = () => {
     setIsGeneratingBrief(true);
     setTimeout(() => {
-      const pendingCount = tasks.filter((t) => t.status === 'pending').length;
-      const highIntentCount = customers.filter((c) => c.intent === 'high').length;
-      const attentionConvCount = conversations.filter((c) => c.status === 'needs_attention' || c.status === 'human_required').length;
-      
-      setAiBrief(
-        `AI Intelligence Brief [Updated ${new Date().toLocaleTimeString()}]: Your workspace has recorded 28 active customer interactions today. ${highIntentCount} customers have verified purchase intent (representing ~$140k pipeline). ${pendingCount} operational follow-ups are pending, with ${attentionConvCount} conversations flagged for human oversight.`
-      );
+      const activeCusts = customers.filter((c) => c.status === 'active').length;
+      const highIntent = customers.filter((c) => c.intent === 'high').length;
+      const pendingFollowups = tasks.filter((t) => t.status === 'pending').length;
+      const unreadConvs = conversations.filter((c) => c.unread).length;
+
+      const dynamicBrief = `Your business has ${activeCusts} active clients and ${highIntent} high-intent prospective buyers. There are ${pendingFollowups} pending commitments awaiting team review, and ${unreadConvs} unread customer inquiries across channels.`;
+
+      setAiBrief(dynamicBrief);
       setIsGeneratingBrief(false);
       addToast({
-        title: 'Business Brief Refreshed',
-        description: 'AI synthesized recent operational data.',
+        title: 'Executive Brief Refreshed',
+        description: 'AI synthesized the latest business operational status.',
         type: 'success'
       });
     }, 1200);
@@ -761,6 +1052,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSearchQuery,
         isSearchOpen,
         setIsSearchOpen,
+        isAuthModalOpen,
+        setIsAuthModalOpen,
+        isBackendSyncing,
+        isSupabaseMode: !isDemoMode && isConfigured,
+        importLocalDataToWorkspace,
         businessProfile,
         updateBusinessProfile,
         customers,
