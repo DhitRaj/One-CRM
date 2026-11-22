@@ -282,8 +282,18 @@ export const aiBrainService = {
     let replyText = '';
     const verifiedPricesQuoted: number[] = [];
 
+    // CASE 0: Follow-up when human agent has already responded to the customer's last inquiry
+    if (request.isFollowUpToAgentReply) {
+      if (request.requestedTone === 'concise') {
+        replyText = `Following up to confirm if you received our previous response and if your inquiry is fully resolved.`;
+      } else if (request.requestedTone === 'friendly') {
+        replyText = `Hi ${customerFirstName}! Just following up on our previous message to make sure everything was taken care of for you. Let me know if you need anything else!`;
+      } else {
+        replyText = `Dear ${customerName}, following up on our previous response to ensure your inquiry has been resolved to your satisfaction. Please let us know if you require any further assistance.`;
+      }
+    }
     // CASE A: Complaint or Refund Escalation
-    if (intent === 'complaint') {
+    else if (intent === 'complaint') {
       const refundPolicy = (request.knowledgeContext.policies || []).find((p) => p.slug === 'refund');
       if (refundPolicy && lowerMsg.includes('refund')) {
         if (!matchedPolicies.some((p) => p.id === refundPolicy.id || p.slug === refundPolicy.slug)) {
@@ -476,6 +486,9 @@ export const aiBrainService = {
 
     // 9. Return Unified AIDraftResponse
     return {
+      conversationId: request.conversationId,
+      workspaceId: request.workspaceId,
+      requestedTone: request.requestedTone,
       replyText,
       detectedIntent: intent,
       intentConfidence: Number(confidence.toFixed(2)),

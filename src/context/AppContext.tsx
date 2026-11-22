@@ -93,7 +93,7 @@ interface AppContextType {
   conversations: Conversation[];
   activeConversationId: string;
   setActiveConversationId: (id: string) => void;
-  sendMessage: (conversationId: string, text: string, sender?: 'human' | 'customer') => void;
+  sendMessage: (conversationId: string, text: string, sender?: 'human' | 'customer') => Promise<boolean>;
   generateAIReply: (conversationId: string, tone?: 'professional' | 'friendly' | 'concise') => Promise<string>;
   generateAIDraft: (conversationId: string, tone?: 'professional' | 'friendly' | 'concise') => Promise<AIDraftResponse | null>;
   markConversationStatus: (conversationId: string, status: ConversationStatus) => void;
@@ -542,8 +542,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Conversations & Messaging
-  const sendMessage = (conversationId: string, text: string, sender: 'human' | 'customer' = 'human') => {
-    if (!text.trim()) return;
+  const sendMessage = async (
+    conversationId: string, 
+    text: string, 
+    sender: 'human' | 'customer' = 'human'
+  ): Promise<boolean> => {
+    if (!text.trim()) return false;
 
     const newMessage: Message = {
       id: `msg-${Date.now()}`,
@@ -572,16 +576,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
+    let backendSuccess = true;
     if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      conversationService.sendMessage(currentWorkspace.id, conversationId, {
-        sender: newMessage.sender,
-        senderName: newMessage.senderName,
-        text: newMessage.text,
-        timestamp: new Date().toISOString(),
-        channel: newMessage.channel
-      }).catch(err => {
-        console.warn('Backend message save failed:', err);
-      });
+      try {
+        await conversationService.sendMessage(currentWorkspace.id, conversationId, {
+          sender: newMessage.sender,
+          senderName: newMessage.senderName,
+          text: newMessage.text,
+          timestamp: new Date().toISOString(),
+          channel: newMessage.channel
+        });
+      } catch (err) {
+        console.error('Backend message save failed:', err);
+        backendSuccess = false;
+        addToast({
+          title: 'Message Delivery Failed',
+          description: 'Failed to persist message to live backend.',
+          type: 'error'
+        });
+        return false;
+      }
     }
 
     // Add activity
@@ -595,6 +609,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev
     ]);
+
+    return backendSuccess;
   };
 
   const generateAIDraft = async (
@@ -605,10 +621,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!conv) return null;
 
     const cust = customers.find((c) => c.id === conv.customerId);
-    const customerMsgs = (conv.messages || []).filter((m) => m.sender === 'customer');
+    const allMessages = conv.messages || [];
+    const customerMsgs = allMessages.filter((m) => m.sender === 'customer');
     const triggerMsg = customerMsgs[customerMsgs.length - 1];
+    const lastMsg = allMessages[allMessages.length - 1];
 
-    const recentMessages = (conv.messages || []).slice(-10).map((m) => ({
+    // Priority 5: Accurately detect if human/agent already responded to the latest customer message
+    const lastCustomerIndex = allMessages.map((m) => m.sender).lastIndexOf('customer');
+    const isFollowUpToAgentReply = Boolean(
+      customerMsgs.length > 0 &&
+      lastCustomerIndex !== -1 &&
+      lastCustomerIndex < allMessages.length - 1 &&
+      (lastMsg?.sender === 'human' || lastMsg?.sender === 'ai')
+    );
+
+    const recentMessages = allMessages.slice(-10).map((m) => ({
       sender: m.sender,
       senderName: m.senderName,
       text: m.text,
@@ -633,7 +660,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       requestedTone: tone,
       recentMessages,
       customerMemory: cust?.memory,
-      knowledgeContext
+      knowledgeContext,
+      isFollowUpToAgentReply
     };
 
     try {

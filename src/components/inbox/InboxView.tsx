@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { 
   Search, 
   Send, 
@@ -27,6 +28,7 @@ import { ChannelBadge, IntentBadge, PriorityBadge, CustomerStatusBadge } from '.
 import { Button } from '../common/Button';
 
 export const InboxView: React.FC = () => {
+  const { currentWorkspace } = useAuth();
   const { 
     conversations, 
     activeConversationId, 
@@ -59,8 +61,37 @@ export const InboxView: React.FC = () => {
   const [replyTone, setReplyTone] = useState<'professional' | 'friendly' | 'concise'>('professional');
   const [aiDraftResult, setAiDraftResult] = useState<AIDraftResponse | null>(null);
   const [createdTaskTitles, setCreatedTaskTitles] = useState<Set<string>>(new Set());
+  const [creatingTaskTitles, setCreatingTaskTitles] = useState<Set<string>>(new Set());
   const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
+  const [isSending, setIsSending] = useState<boolean>(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
+
+  // Active conversation object
+  const activeConv = conversations.find((c) => c.id === activeConversationId) || conversations[0];
+  const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
+
+  // Priority 1 & 8: Mutable refs for current-state verification & request tracking
+  const activeConversationRef = useRef(activeConversationId);
+  const currentWorkspaceRef = useRef(currentWorkspace?.id || 'demo-workspace');
+  const generationRequestIdRef = useRef<number>(0);
+
+  // Synchronize mutable refs via effects to respect React hooks conventions
+  useEffect(() => {
+    activeConversationRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    currentWorkspaceRef.current = currentWorkspace?.id || 'demo-workspace';
+    generationRequestIdRef.current += 1;
+  }, [currentWorkspace?.id]);
+
+  // Derived validation guard: Draft must strictly belong to active conversation and workspace
+  const isDraftValid = Boolean(
+    aiDraftResult &&
+    activeConv &&
+    aiDraftResult.conversationId === activeConv.id &&
+    aiDraftResult.workspaceId === (currentWorkspace?.id || 'demo-workspace')
+  );
 
   // Audio simulation state
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
@@ -71,10 +102,6 @@ export const InboxView: React.FC = () => {
   // Quick task modal state in right panel
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
   const [isAddingTask, setIsAddingTask] = useState(false);
-
-  // Active conversation object
-  const activeConv = conversations.find((c) => c.id === activeConversationId) || conversations[0];
-  const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
 
   // Customer tasks for panel
   const customerTasks = activeCustomer ? tasks.filter((t) => t.customerId === activeCustomer.id) : [];
@@ -96,66 +123,161 @@ export const InboxView: React.FC = () => {
     return true;
   });
 
-  const handleSend = () => {
-    if (!replyText.trim() || !activeConv) return;
-    sendMessage(activeConv.id, replyText, 'human');
-    setReplyText('');
-    setAiDraftResult(null);
+  const handleSend = async () => {
+    if (!replyText.trim() || !activeConv || isSending) return;
+    setIsSending(true);
+    try {
+      const sent = await sendMessage(activeConv.id, replyText, 'human');
+      if (sent) {
+        setReplyText('');
+        setAiDraftResult(null);
+      }
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleGenerateSuggestion = async (tone = replyTone) => {
     if (!activeConv) return;
     const targetConvId = activeConv.id;
+    const targetWorkspaceId = currentWorkspace?.id || 'demo-workspace';
+
+    // Priority 1 & 3: Monotonic request ID prevents older requests from overwriting newer ones
+    const currentRequestId = ++generationRequestIdRef.current;
     setIsSuggesting(true);
+
     try {
       const draft = await generateAIDraft(targetConvId, tone);
-      // Guard against race conditions: verify conversation didn't change while generating
-      const currentActiveId = activeConversationId || conversations[0]?.id;
-      if (currentActiveId === targetConvId) {
+      
+      // Validate current conversation, workspace, and request freshness via mutable refs
+      const isLatest = generationRequestIdRef.current === currentRequestId;
+      const isCurrentConv = activeConversationRef.current === targetConvId;
+      const isCurrentWorkspace = currentWorkspaceRef.current === targetWorkspaceId;
+
+      if (isLatest && isCurrentConv && isCurrentWorkspace && draft) {
         setAiDraftResult(draft);
-        setCreatedTaskTitles(new Set());
+      } else {
+        console.info(`[NEXORA AI] Discarded stale AI draft: reqMatch=${isLatest}, convMatch=${isCurrentConv}, wsMatch=${isCurrentWorkspace}`);
       }
     } catch (err) {
       console.error('Error generating AI draft:', err);
-      addToast({
-        title: 'Draft Generation Failed',
-        description: 'Could not generate draft for this conversation.',
-        type: 'error'
-      });
+      if (generationRequestIdRef.current === currentRequestId) {
+        addToast({
+          title: 'Draft Generation Failed',
+          description: 'Could not generate draft for this conversation.',
+          type: 'error'
+        });
+      }
     } finally {
-      setIsSuggesting(false);
+      if (generationRequestIdRef.current === currentRequestId) {
+        setIsSuggesting(false);
+      }
     }
   };
 
-  const handleCreateSuggestedTask = (st: AISuggestedTask) => {
-    if (!activeConv || createdTaskTitles.has(st.title)) return;
-    addTask({
-      title: st.title,
-      customerId: activeConv.customerId,
-      customerName: activeConv.customerName,
-      type: st.type,
-      priority: st.priority,
-      dueDate: st.dueDate || new Date(Date.now() + 86400000).toISOString().split('T')[0],
-      status: 'pending',
-      assignedUser: 'Alex Morgan',
-      conversationId: activeConv.id
-    });
-    setCreatedTaskTitles((prev) => new Set([...prev, st.title]));
-    addToast({
-      title: 'Task Added to Board',
-      description: `"${st.title}" has been assigned for follow-up.`,
-      type: 'success'
-    });
+  // Priority 4: Robust task deduplication against existing workspace tasks & conversation scope
+  const isTaskAlreadyCreated = (taskTitle: string): boolean => {
+    if (createdTaskTitles.has(taskTitle)) return true;
+    if (!activeConv) return false;
+    return tasks.some(
+      (t) =>
+        t.conversationId === activeConv.id &&
+        t.title.trim().toLowerCase() === taskTitle.trim().toLowerCase()
+    );
   };
 
+  const handleCreateSuggestedTask = async (st: AISuggestedTask) => {
+    if (!activeConv || isTaskAlreadyCreated(st.title) || creatingTaskTitles.has(st.title)) return;
+    
+    setCreatingTaskTitles((prev) => new Set([...prev, st.title]));
+    try {
+      // Priority 4: Preserve unestablished due date as empty string; do not manufacture arbitrary deadlines
+      const newTask = addTask({
+        title: st.title,
+        customerId: activeConv.customerId,
+        customerName: activeConv.customerName,
+        type: st.type,
+        priority: st.priority,
+        dueDate: st.dueDate || '',
+        status: 'pending',
+        assignedUser: 'Alex Morgan',
+        conversationId: activeConv.id
+      });
+      if (newTask) {
+        setCreatedTaskTitles((prev) => new Set([...prev, st.title]));
+      }
+    } catch (err) {
+      console.error('Failed to create suggested task:', err);
+      addToast({
+        title: 'Task Creation Failed',
+        description: 'Could not create suggested task on workspace board.',
+        type: 'error'
+      });
+    } finally {
+      setCreatingTaskTitles((prev) => {
+        const next = new Set(prev);
+        next.delete(st.title);
+        return next;
+      });
+    }
+  };
+
+  // Priority 1: Validate draft ownership before inserting into composer
   const handleInsertDraft = () => {
-    if (!aiDraftResult) return;
+    if (!aiDraftResult || !activeConv) return;
+    
+    if (!isDraftValid || aiDraftResult.conversationId !== activeConv.id) {
+      setAiDraftResult(null);
+      addToast({
+        title: 'Draft Mismatch',
+        description: 'AI draft does not belong to the active conversation and was discarded.',
+        type: 'error'
+      });
+      return;
+    }
+
     setReplyText(aiDraftResult.replyText);
     addToast({
       title: 'Draft Copied',
       description: 'AI draft inserted into composer for review.',
       type: 'info'
     });
+  };
+
+  // Priority 1 & 2: Reliable, guarded Send Now
+  const handleSendNow = async () => {
+    if (!aiDraftResult || !activeConv || isSending) return;
+
+    // Validate draft ownership: refuse dispatch if conversation or workspace ID doesn't match
+    if (!isDraftValid || aiDraftResult.conversationId !== activeConv.id) {
+      setAiDraftResult(null);
+      addToast({
+        title: 'Security Alert: Draft Mismatch',
+        description: 'Refused to dispatch: draft does not belong to the active conversation.',
+        type: 'error'
+      });
+      return;
+    }
+
+    const targetConvId = aiDraftResult.conversationId;
+    const draftText = aiDraftResult.replyText;
+
+    setIsSending(true);
+    try {
+      const sent = await sendMessage(targetConvId, draftText, 'human');
+      if (sent) {
+        setAiDraftResult(null);
+      }
+    } catch (err) {
+      console.error('Send Now failed:', err);
+      addToast({
+        title: 'Message Delivery Failed',
+        description: 'Failed to send drafted message. You can edit and retry.',
+        type: 'error'
+      });
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleAddNote = () => {
@@ -272,10 +394,12 @@ export const InboxView: React.FC = () => {
                 <div
                   key={conv.id}
                   onClick={() => {
+                    generationRequestIdRef.current += 1;
                     setActiveConversationId(conv.id);
                     if (conv.unread) markConversationRead(conv.id, false);
                     setAiDraftResult(null);
                     setCreatedTaskTitles(new Set());
+                    setIsSuggesting(false);
                     setMobileView('thread');
                   }}
                   className={`p-3.5 transition-colors cursor-pointer relative ${
@@ -522,15 +646,15 @@ export const InboxView: React.FC = () => {
             </div>
 
             {/* Grounded Demo AI Draft Panel */}
-            {aiDraftResult && (
-              <div className="p-4 border-t border-indigo-200 bg-gradient-to-b from-indigo-50/70 to-slate-50/40 flex flex-col gap-3 animate-in fade-in duration-150">
+            {isDraftValid && aiDraftResult && (
+              <div className="p-4 border-t border-indigo-200 bg-gradient-to-b from-indigo-50/70 to-slate-50/40 flex flex-col gap-3 max-h-[38vh] overflow-y-auto animate-in fade-in duration-150">
                 {/* Header: Identity, Intent & Controls */}
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-[#635BFF]">
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Grounded AI Draft</span>
-                      <span className="text-[10px] text-slate-500 font-normal">({replyTone})</span>
+                      <span className="text-[10px] text-slate-500 font-normal">({aiDraftResult.requestedTone || replyTone})</span>
                     </div>
 
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-[#635BFF] font-medium border border-indigo-200">
@@ -539,8 +663,8 @@ export const InboxView: React.FC = () => {
 
                     <IntentBadge intent={aiDraftResult.detectedIntent} />
 
-                    <span className="text-[10px] text-slate-400 font-medium">
-                      {Math.round(aiDraftResult.intentConfidence * 100)}% match
+                    <span className="text-[10px] text-slate-500 font-medium" title="Heuristic rule-matching confidence weight">
+                      Intent confidence: {Math.round(aiDraftResult.intentConfidence * 100)}% (heuristic)
                     </span>
                   </div>
 
@@ -548,7 +672,7 @@ export const InboxView: React.FC = () => {
                     <button
                       onClick={() => handleGenerateSuggestion(replyTone)}
                       disabled={isSuggesting}
-                      className="text-[11px] text-[#667085] hover:text-[#635BFF] flex items-center gap-1 cursor-pointer transition-colors"
+                      className="text-[11px] text-[#667085] hover:text-[#635BFF] flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       title="Regenerate draft with current context"
                     >
                       <RotateCcw className={`w-3 h-3 ${isSuggesting ? 'animate-spin' : ''}`} />
@@ -582,14 +706,14 @@ export const InboxView: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Grounding Transparency / Sources */}
+                {/* Grounding Transparency / Context Sources */}
                 {(aiDraftResult.groundedSources.matchedProductNames.length > 0 ||
                   aiDraftResult.groundedSources.matchedPolicySlugs.length > 0 ||
                   aiDraftResult.groundedSources.matchedFaqQuestions.length > 0 ||
                   aiDraftResult.groundedSources.verifiedPricesQuoted.length > 0) && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
                     <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mr-1">
-                      Verified Sources:
+                      Grounded Context:
                     </span>
 
                     {aiDraftResult.groundedSources.matchedProductNames.map((pName) => {
@@ -602,11 +726,10 @@ export const InboxView: React.FC = () => {
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
                         >
                           <Tag className="w-2.5 h-2.5" />
-                          <span>{pName}</span>
+                          <span>Catalog Product: {pName}</span>
                           {catalogProduct && (
                             <span className="text-emerald-800 font-semibold">
-                              ${catalogProduct.price}
-                              {catalogProduct.stockStatus === 'out_of_stock' && ' (Out of stock)'}
+                              (${catalogProduct.price} • {catalogProduct.stockStatus === 'in_stock' ? 'In stock' : 'Out of stock'})
                             </span>
                           )}
                         </span>
@@ -632,7 +755,7 @@ export const InboxView: React.FC = () => {
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-medium"
                       >
                         <FileText className="w-2.5 h-2.5" />
-                        <span className="truncate max-w-[200px]" title={q}>FAQ: {q}</span>
+                        <span className="truncate max-w-[200px]" title={q}>Matched FAQ: {q}</span>
                       </span>
                     ))}
                   </div>
@@ -648,7 +771,8 @@ export const InboxView: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {aiDraftResult.suggestedTasks.map((st) => {
-                        const isCreated = createdTaskTitles.has(st.title);
+                        const isAlreadyCreated = isTaskAlreadyCreated(st.title);
+                        const isCurrentlyCreating = creatingTaskTitles.has(st.title);
                         return (
                           <div
                             key={st.title}
@@ -664,13 +788,14 @@ export const InboxView: React.FC = () => {
                             </div>
                             <Button
                               size="sm"
-                              variant={isCreated ? 'subtle' : 'outline'}
-                              disabled={isCreated}
+                              variant={isAlreadyCreated ? 'subtle' : 'outline'}
+                              disabled={isAlreadyCreated || isCurrentlyCreating}
+                              loading={isCurrentlyCreating}
                               onClick={() => handleCreateSuggestedTask(st)}
-                              icon={isCreated ? <Check className="w-3 h-3 text-emerald-600" /> : <Plus className="w-3 h-3" />}
+                              icon={isAlreadyCreated ? <Check className="w-3 h-3 text-emerald-600" /> : <Plus className="w-3 h-3" />}
                               className="shrink-0 text-[11px] py-0.5 px-2"
                             >
-                              {isCreated ? 'Added' : 'Add Task'}
+                              {isAlreadyCreated ? 'Added' : isCurrentlyCreating ? 'Adding...' : 'Add Task'}
                             </Button>
                           </div>
                         );
@@ -697,14 +822,15 @@ export const InboxView: React.FC = () => {
                   )}
 
                 {/* Bottom Actions */}
-                <div className="flex items-center justify-between pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-indigo-100/60">
                   <span className="text-[10px] text-slate-400">
                     Draft will not be sent automatically. Review and edit before sending.
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 self-end sm:self-auto">
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={isSending}
                       onClick={handleInsertDraft}
                     >
                       Insert into Composer
@@ -712,10 +838,9 @@ export const InboxView: React.FC = () => {
                     <Button
                       size="sm"
                       variant="primary"
-                      onClick={() => {
-                        sendMessage(activeConv.id, aiDraftResult.replyText, 'human');
-                        setAiDraftResult(null);
-                      }}
+                      loading={isSending}
+                      disabled={isSending}
+                      onClick={handleSendNow}
                     >
                       Send Now
                     </Button>
@@ -733,6 +858,7 @@ export const InboxView: React.FC = () => {
                     size="sm"
                     variant="subtle"
                     loading={isSuggesting}
+                    disabled={isSuggesting}
                     onClick={() => handleGenerateSuggestion(replyTone)}
                     icon={<Sparkles className="w-3 h-3" />}
                   >
@@ -744,11 +870,12 @@ export const InboxView: React.FC = () => {
                     {(['professional', 'friendly', 'concise'] as const).map((tone) => (
                       <button
                         key={tone}
+                        disabled={isSuggesting}
                         onClick={() => {
                           setReplyTone(tone);
                           if (aiDraftResult) handleGenerateSuggestion(tone);
                         }}
-                        className={`px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer ${
+                        className={`px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                           replyTone === tone
                             ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
                             : 'text-[#667085] hover:text-[#172033]'
@@ -796,8 +923,9 @@ export const InboxView: React.FC = () => {
                 <Button
                   size="md"
                   variant="primary"
+                  loading={isSending}
                   onClick={handleSend}
-                  disabled={!replyText.trim()}
+                  disabled={!replyText.trim() || isSending}
                   icon={<Send className="w-3.5 h-3.5" />}
                   className="rounded-xl px-4 py-3"
                   aria-label="Send message"

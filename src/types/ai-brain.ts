@@ -83,12 +83,20 @@ export interface AIDraftRequest {
 
   // Optional client-provided idempotency key (for automated triggers)
   idempotencyKey?: string;
+
+  // Contextual flag: true if an agent has already responded to the latest customer message
+  isFollowUpToAgentReply?: boolean;
 }
 
 // ============================================================================
 // 5. AI DRAFT RESPONSE CONTRACT (Unified across Live & Demo Mode)
 // ============================================================================
 export interface AIDraftResponse {
+  // Explicit Workspace & Conversation Binding (Safety Guards)
+  conversationId: string;
+  workspaceId: string;
+  requestedTone: 'professional' | 'friendly' | 'concise';
+
   replyText: string;
   detectedIntent: CustomerIntent;
   intentConfidence: number; // 0.00 to 1.00
