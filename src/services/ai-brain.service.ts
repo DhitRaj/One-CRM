@@ -115,22 +115,74 @@ const detectIntent = (text: string): { intent: CustomerIntent; confidence: numbe
   return { intent: 'medium', confidence: 0.75 };
 };
 
+const GENERIC_PRODUCT_WORDS = new Set([
+  'enterprise', 'suite', 'system', 'solution', 'platform', 'edition',
+  'package', 'service', 'module', 'tool', 'connector', 'gateway',
+  'protocol', 'software', 'app', 'application', 'hardware'
+]);
+
 /**
  * Searches the catalog for mentioned products by name, SKU, or distinctive keywords.
+ * Prevents false positives caused by isolated generic words (e.g., 'enterprise').
  */
 const matchProducts = (text: string, products: Product[]): Product[] => {
   const lower = text.toLowerCase();
-  return products.filter((p) => {
+
+  // 1. Priority: Exact full name or SKU match
+  const exactMatches = products.filter((p) => {
     const nameMatch = lower.includes(p.name.toLowerCase());
-    const skuMatch = lower.includes(p.sku.toLowerCase());
-    // Also match distinctive words if length > 4 (e.g. 'copilot', 'gateway')
-    const wordMatch = p.name
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length > 4)
-      .some((w) => lower.includes(w));
-    return nameMatch || skuMatch || wordMatch;
+    const skuRegex = new RegExp(`\\b${p.sku.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
+    const skuMatch = skuRegex.test(text);
+    return nameMatch || skuMatch;
   });
+
+  if (exactMatches.length > 0) {
+    return exactMatches;
+  }
+
+  // 2. Distinctive keyword or multi-token match
+  return products.filter((p) => {
+    const pTokens = p.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3);
+
+    let matchCount = 0;
+    let hasDistinctiveMatch = false;
+
+    for (const token of pTokens) {
+      const tokenRegex = new RegExp(`\\b${token}\\b`, 'i');
+      if (tokenRegex.test(lower)) {
+        matchCount++;
+        if (!GENERIC_PRODUCT_WORDS.has(token) && token.length >= 4) {
+          hasDistinctiveMatch = true;
+        }
+      }
+    }
+
+    // Match if at least one distinctive keyword matches (e.g. 'copilot', 'whatsapp')
+    // OR at least 2 distinct tokens match (e.g. 'enterprise ai')
+    return hasDistinctiveMatch || matchCount >= 2;
+  });
+};
+
+/**
+ * Formats stock availability into clean, human-readable prose without underscores.
+ */
+const formatAvailability = (availability: Product['availability']): string => {
+  switch (availability) {
+    case 'in_stock':
+      return 'available for immediate onboarding';
+    case 'low_stock':
+      return 'currently low stock';
+    case 'out_of_stock':
+      return 'currently out of stock';
+    case 'preorder':
+      return 'available for preorder';
+    default:
+      return String(availability).replace(/_/g, ' ');
+  }
 };
 
 /**
@@ -205,7 +257,7 @@ export const aiBrainService = {
       (/\b(you promised|said i would get|give me|get|off)\b/i.test(latestMessage) || /\b\d+%\s*(off|discount)\b/i.test(latestMessage));
 
     // Check for queries about nonexistent products or policies
-    const isAskingForProducts = /\b(product|products|software|suite|plan|price|pricing|tool|copilot|agent)\b/i.test(latestMessage);
+    const isAskingForProducts = /\b(product|products|software|suite|plan|price|pricing|cost|how much|tool|copilot|agent|connector|app)\b/i.test(latestMessage) || intent === 'high';
     const isAskingForPolicies = /\b(policy|terms|guarantee|refund|cancellation|shipping)\b/i.test(latestMessage);
 
     const productNotFound = isAskingForProducts && matchedProducts.length === 0;
@@ -234,7 +286,9 @@ export const aiBrainService = {
     if (intent === 'complaint') {
       const refundPolicy = (request.knowledgeContext.policies || []).find((p) => p.slug === 'refund');
       if (refundPolicy && lowerMsg.includes('refund')) {
-        matchedPolicies.push(refundPolicy);
+        if (!matchedPolicies.some((p) => p.id === refundPolicy.id || p.slug === refundPolicy.slug)) {
+          matchedPolicies.push(refundPolicy);
+        }
         if (request.requestedTone === 'concise') {
           replyText = `I understand your frustration regarding this issue. Per our policy (${refundPolicy.summary}), our team is reviewing your request directly to assist you.`;
         } else if (request.requestedTone === 'friendly') {
@@ -268,11 +322,11 @@ export const aiBrainService = {
         replyText = `Custom rates or promotional discounts require verification from our sales team. I have noted your inquiry for an agent to follow up with you.`;
       }
     }
-    // CASE C: Product Inquiry with Matched Catalog Product
-    else if (matchedProducts.length > 0) {
+    // CASE C: Product Inquiry with Confident Single Match
+    else if (matchedProducts.length === 1) {
       const prod = matchedProducts[0];
       verifiedPricesQuoted.push(prod.price);
-      const availText = prod.availability === 'in_stock' ? 'available for immediate onboarding' : `currently ${prod.availability.replace('_', ' ')}`;
+      const availText = formatAvailability(prod.availability);
 
       if (request.requestedTone === 'concise') {
         replyText = `${prod.name} (SKU: ${prod.sku}) is $${prod.price.toFixed(2)} and is ${availText}. Features include: ${prod.features.slice(0, 2).join(', ')}.`;
@@ -280,6 +334,17 @@ export const aiBrainService = {
         replyText = `Hi ${customerFirstName}! ${prod.name} is priced at $${prod.price.toFixed(2)} and is ${availText}. It comes with ${prod.features.slice(0, 2).join(' and ')}. Would you like me to connect you with a specialist to walk through a demo?`;
       } else {
         replyText = `Thank you for your interest in ${businessName}. In response to your inquiry, ${prod.name} (SKU: ${prod.sku}) is priced at $${prod.price.toFixed(2)} and is ${availText}. Key capabilities include ${prod.features.join(', ')}. Please let us know if you would like a formal quotation.`;
+      }
+    }
+    // CASE C.2: Ambiguous Multiple Product Matches (Do NOT quote a single price)
+    else if (matchedProducts.length > 1) {
+      const namesList = matchedProducts.map((p) => `${p.name} (SKU: ${p.sku})`).join(', ');
+      if (request.requestedTone === 'concise') {
+        replyText = `Multiple matching solutions found: ${namesList}. Please specify which product you would like pricing and availability details for.`;
+      } else if (request.requestedTone === 'friendly') {
+        replyText = `Hi ${customerFirstName}! We have a few solutions that match your request: ${namesList}. Which one would you like to explore in more detail?`;
+      } else {
+        replyText = `Thank you for contacting ${businessName}. We offer several solutions matching your inquiry: ${namesList}. Could you please specify which package you would like a formal quotation or details for?`;
       }
     }
     // CASE D: Product Not Found in Catalog
@@ -336,31 +401,47 @@ export const aiBrainService = {
 
     // 7. Formulate Safe Task Suggestions (Gated & Deduplicated)
     const suggestedTasks: AISuggestedTask[] = [];
+    const addedTaskTypes = new Set<string>();
 
+    const addTask = (task: AISuggestedTask) => {
+      if (!addedTaskTypes.has(task.type)) {
+        addedTaskTypes.add(task.type);
+        suggestedTasks.push(task);
+      }
+    };
+
+    // 7a. Complaint Task
     if (intent === 'complaint') {
-      suggestedTasks.push({
+      addTask({
         title: `Resolve complaint: ${latestMessage.slice(0, 50)}...`,
         type: 'resolve_complaint',
         priority: 'high',
         dueDate: null, // Due date is null if not explicitly scheduled
         rationale: 'Customer complaint requires human agent review and formal resolution.'
       });
-    } else if (hasDiscountClaim || intent === 'high') {
-      const prodName = matchedProducts[0]?.name || 'Enterprise Suite';
-      suggestedTasks.push({
-        title: `Send quotation for ${prodName}`,
-        type: 'send_quotation',
-        priority: 'medium',
-        dueDate: null,
-        rationale: 'Customer demonstrated high buying intent or requested custom pricing.'
-      });
-    } else if (lowerMsg.includes('call me') || lowerMsg.includes('speak with someone') || request.channel === 'call') {
-      suggestedTasks.push({
+    }
+
+    // 7b. Callback Task (Independent of complaint status)
+    const isCallbackRequested = /\b(call me|call back|give me a call|speak (with|to) (someone|an agent|a human|representative)|phone call)\b/i.test(latestMessage) || request.channel === 'call';
+    if (isCallbackRequested) {
+      addTask({
         title: `Call customer: ${customerName}`,
         type: 'call_customer',
         priority: 'medium',
         dueDate: null,
         rationale: 'Customer requested a direct telephone call or spoke over phone channel.'
+      });
+    }
+
+    // 7c. Quotation Task (For high intent or discount inquiries)
+    if (hasDiscountClaim || (intent === 'high' && matchedProducts.length === 1)) {
+      const prodName = matchedProducts[0]?.name || 'Enterprise Suite';
+      addTask({
+        title: `Send quotation for ${prodName}`,
+        type: 'send_quotation',
+        priority: 'medium',
+        dueDate: null,
+        rationale: 'Customer demonstrated high buying intent or requested custom pricing.'
       });
     }
 
@@ -399,10 +480,10 @@ export const aiBrainService = {
       detectedIntent: intent,
       intentConfidence: Number(confidence.toFixed(2)),
       groundedSources: {
-        matchedProductNames: matchedProducts.map((p) => p.name),
-        matchedFaqQuestions: matchedFaqs.map((f) => f.question),
-        matchedPolicySlugs: matchedPolicies.map((p) => p.slug),
-        verifiedPricesQuoted
+        matchedProductNames: Array.from(new Set(matchedProducts.map((p) => p.name))),
+        matchedFaqQuestions: Array.from(new Set(matchedFaqs.map((f) => f.question))),
+        matchedPolicySlugs: Array.from(new Set(matchedPolicies.map((p) => p.slug))),
+        verifiedPricesQuoted: Array.from(new Set(verifiedPricesQuoted))
       },
       requiresHumanHandoff,
       handoffReason,
