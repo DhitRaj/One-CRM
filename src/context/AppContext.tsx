@@ -40,6 +40,8 @@ import { taskService } from '../services/task.service';
 import { businessBrainService } from '../services/business-brain.service';
 import { workspaceService } from '../services/workspace.service';
 import { syncService } from '../services/sync.service';
+import type { GroundedKnowledgeContext, AIDraftRequest, AIDraftResponse } from '../types/ai-brain';
+import { aiBrainService } from '../services/ai-brain.service';
 
 export interface Toast {
   id: string;
@@ -93,6 +95,7 @@ interface AppContextType {
   setActiveConversationId: (id: string) => void;
   sendMessage: (conversationId: string, text: string, sender?: 'human' | 'customer') => void;
   generateAIReply: (conversationId: string, tone?: 'professional' | 'friendly' | 'concise') => Promise<string>;
+  generateAIDraft: (conversationId: string, tone?: 'professional' | 'friendly' | 'concise') => Promise<AIDraftResponse | null>;
   markConversationStatus: (conversationId: string, status: ConversationStatus) => void;
   markConversationRead: (conversationId: string, unread: boolean) => void;
   toggleConversationPriority: (conversationId: string, priority: PriorityLevel) => void;
@@ -594,26 +597,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ]);
   };
 
+  const generateAIDraft = async (
+    conversationId: string,
+    tone: 'professional' | 'friendly' | 'concise' = 'professional'
+  ): Promise<AIDraftResponse | null> => {
+    const conv = conversations.find((c) => c.id === conversationId);
+    if (!conv) return null;
+
+    const cust = customers.find((c) => c.id === conv.customerId);
+    const customerMsgs = (conv.messages || []).filter((m) => m.sender === 'customer');
+    const triggerMsg = customerMsgs[customerMsgs.length - 1];
+
+    const recentMessages = (conv.messages || []).slice(-10).map((m) => ({
+      sender: m.sender,
+      senderName: m.senderName,
+      text: m.text,
+      timestamp: m.timestamp
+    }));
+
+    const knowledgeContext: GroundedKnowledgeContext = {
+      products,
+      faqs,
+      policies,
+      businessProfile,
+      aiInstructions
+    };
+
+    const draftRequest: AIDraftRequest = {
+      workspaceId: currentWorkspace?.id || 'demo-workspace',
+      conversationId: conv.id,
+      customerId: cust?.id || conv.customerId,
+      customerName: cust?.name || conv.customerName,
+      triggerMessageId: triggerMsg?.id,
+      channel: conv.channel,
+      requestedTone: tone,
+      recentMessages,
+      customerMemory: cust?.memory,
+      knowledgeContext
+    };
+
+    try {
+      const response = await aiBrainService.generateDraft(draftRequest);
+      return response;
+    } catch (err) {
+      console.error('Failed to generate AI draft:', err);
+      addToast({
+        title: 'AI Draft Generation Failed',
+        description: 'An unexpected error occurred while evaluating workspace context.',
+        type: 'error'
+      });
+      return null;
+    }
+  };
+
   const generateAIReply = async (
     conversationId: string,
     tone: 'professional' | 'friendly' | 'concise' = 'professional'
   ): Promise<string> => {
-    const conv = conversations.find((c) => c.id === conversationId);
-    if (!conv) return '';
-
-    await new Promise((res) => setTimeout(res, 850));
-
-    const customerFirstName = conv.customerName.split(' ')[0] || 'there';
-    const sampleProduct = products[0]?.name || 'NEXORA Enterprise Suite';
-    const samplePrice = products[0]?.price ? `$${products[0].price}` : 'competitive enterprise rates';
-
-    if (tone === 'friendly') {
-      return `Hi ${customerFirstName}! Great question! I'm happy to help. For ${sampleProduct}, our starting package is ${samplePrice}. We can also hop on a quick 10-minute demo to walk you through everything. Let me know what time works best for you!`;
-    } else if (tone === 'concise') {
-      return `Hello ${customerFirstName}. ${sampleProduct} starts at ${samplePrice} with same-day onboarding. Would you like me to reserve a consultation slot for tomorrow?`;
-    } else {
-      return `Dear ${conv.customerName}, thank you for contacting ${businessProfile.name}. In response to your inquiry regarding ${sampleProduct}, our enterprise solution starts at ${samplePrice}. We also offer comprehensive warranty coverage under our 30-day money-back guarantee policy. Please let us know if you would like a formal quotation prepared.`;
-    }
+    const result = await generateAIDraft(conversationId, tone);
+    return result?.replyText || '';
   };
 
   const markConversationStatus = (conversationId: string, status: ConversationStatus) => {
@@ -1071,6 +1113,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveConversationId,
         sendMessage,
         generateAIReply,
+        generateAIDraft,
         markConversationStatus,
         markConversationRead,
         toggleConversationPriority,

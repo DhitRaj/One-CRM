@@ -13,9 +13,16 @@ import {
   ArrowLeft,
   Volume2,
   Play,
-  Pause
+  Pause,
+  AlertTriangle,
+  Tag,
+  ShieldCheck,
+  FileText,
+  Check,
+  ShieldAlert
 } from 'lucide-react';
 import type { ConversationStatus } from '../../types';
+import type { AIDraftResponse, AISuggestedTask } from '../../types/ai-brain';
 import { ChannelBadge, IntentBadge, PriorityBadge, CustomerStatusBadge } from '../common/Badge';
 import { Button } from '../common/Button';
 
@@ -25,7 +32,7 @@ export const InboxView: React.FC = () => {
     activeConversationId, 
     setActiveConversationId,
     sendMessage,
-    generateAIReply,
+    generateAIDraft,
     markConversationStatus,
     markConversationRead,
     toggleConversationPriority,
@@ -33,6 +40,8 @@ export const InboxView: React.FC = () => {
     addCustomerNote,
     tasks,
     addTask,
+    products,
+    policies,
     setSelectedCustomerId,
     setActiveTab,
     addToast
@@ -48,7 +57,8 @@ export const InboxView: React.FC = () => {
   // Composer state
   const [replyText, setReplyText] = useState('');
   const [replyTone, setReplyTone] = useState<'professional' | 'friendly' | 'concise'>('professional');
-  const [aiSuggestion, setAiSuggestion] = useState<string>('');
+  const [aiDraftResult, setAiDraftResult] = useState<AIDraftResponse | null>(null);
+  const [createdTaskTitles, setCreatedTaskTitles] = useState<Set<string>>(new Set());
   const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
 
@@ -90,15 +100,62 @@ export const InboxView: React.FC = () => {
     if (!replyText.trim() || !activeConv) return;
     sendMessage(activeConv.id, replyText, 'human');
     setReplyText('');
-    setAiSuggestion('');
+    setAiDraftResult(null);
   };
 
   const handleGenerateSuggestion = async (tone = replyTone) => {
     if (!activeConv) return;
+    const targetConvId = activeConv.id;
     setIsSuggesting(true);
-    const suggestion = await generateAIReply(activeConv.id, tone);
-    setAiSuggestion(suggestion);
-    setIsSuggesting(false);
+    try {
+      const draft = await generateAIDraft(targetConvId, tone);
+      // Guard against race conditions: verify conversation didn't change while generating
+      const currentActiveId = activeConversationId || conversations[0]?.id;
+      if (currentActiveId === targetConvId) {
+        setAiDraftResult(draft);
+        setCreatedTaskTitles(new Set());
+      }
+    } catch (err) {
+      console.error('Error generating AI draft:', err);
+      addToast({
+        title: 'Draft Generation Failed',
+        description: 'Could not generate draft for this conversation.',
+        type: 'error'
+      });
+    } finally {
+      setIsSuggesting(false);
+    }
+  };
+
+  const handleCreateSuggestedTask = (st: AISuggestedTask) => {
+    if (!activeConv || createdTaskTitles.has(st.title)) return;
+    addTask({
+      title: st.title,
+      customerId: activeConv.customerId,
+      customerName: activeConv.customerName,
+      type: st.type,
+      priority: st.priority,
+      dueDate: st.dueDate || new Date(Date.now() + 86400000).toISOString().split('T')[0],
+      status: 'pending',
+      assignedUser: 'Alex Morgan',
+      conversationId: activeConv.id
+    });
+    setCreatedTaskTitles((prev) => new Set([...prev, st.title]));
+    addToast({
+      title: 'Task Added to Board',
+      description: `"${st.title}" has been assigned for follow-up.`,
+      type: 'success'
+    });
+  };
+
+  const handleInsertDraft = () => {
+    if (!aiDraftResult) return;
+    setReplyText(aiDraftResult.replyText);
+    addToast({
+      title: 'Draft Copied',
+      description: 'AI draft inserted into composer for review.',
+      type: 'info'
+    });
   };
 
   const handleAddNote = () => {
@@ -217,7 +274,8 @@ export const InboxView: React.FC = () => {
                   onClick={() => {
                     setActiveConversationId(conv.id);
                     if (conv.unread) markConversationRead(conv.id, false);
-                    setAiSuggestion('');
+                    setAiDraftResult(null);
+                    setCreatedTaskTitles(new Set());
                     setMobileView('thread');
                   }}
                   className={`p-3.5 transition-colors cursor-pointer relative ${
@@ -463,58 +521,205 @@ export const InboxView: React.FC = () => {
               })}
             </div>
 
-            {/* AI Suggested Reply Bar (If generated) */}
-            {aiSuggestion && (
-              <div className="p-3.5 border-t border-indigo-200 bg-indigo-50/50 flex flex-col gap-2 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#635BFF]">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>AI Suggested Reply ({replyTone})</span>
-                    <span className="text-[10px] text-slate-500 font-normal">Demo AI Model</span>
+            {/* Grounded Demo AI Draft Panel */}
+            {aiDraftResult && (
+              <div className="p-4 border-t border-indigo-200 bg-gradient-to-b from-indigo-50/70 to-slate-50/40 flex flex-col gap-3 animate-in fade-in duration-150">
+                {/* Header: Identity, Intent & Controls */}
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#635BFF]">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Grounded AI Draft</span>
+                      <span className="text-[10px] text-slate-500 font-normal">({replyTone})</span>
+                    </div>
+
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-[#635BFF] font-medium border border-indigo-200">
+                      Grounded Demo Engine (Offline)
+                    </span>
+
+                    <IntentBadge intent={aiDraftResult.detectedIntent} />
+
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      {Math.round(aiDraftResult.intentConfidence * 100)}% match
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1.5">
+
+                  <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleGenerateSuggestion(replyTone)}
-                      className="text-[11px] text-[#667085] hover:text-[#635BFF] flex items-center gap-1 cursor-pointer"
+                      disabled={isSuggesting}
+                      className="text-[11px] text-[#667085] hover:text-[#635BFF] flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Regenerate draft with current context"
                     >
-                      <RotateCcw className="w-3 h-3" />
+                      <RotateCcw className={`w-3 h-3 ${isSuggesting ? 'animate-spin' : ''}`} />
                       Regenerate
                     </button>
                     <button
-                      onClick={() => setAiSuggestion('')}
-                      className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
-                      aria-label="Dismiss AI suggestion"
+                      onClick={() => setAiDraftResult(null)}
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer transition-colors"
+                      aria-label="Dismiss AI draft"
                     >
-                      <X className="w-3 h-3" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-indigo-100 leading-relaxed font-normal">
-                  {aiSuggestion}
-                </p>
+                {/* Human Handoff Warning (if required) */}
+                {aiDraftResult.requiresHumanHandoff && (
+                  <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="flex-1">
+                      <span className="font-semibold text-amber-800">Human Handoff Advised: </span>
+                      <span className="text-amber-700">{aiDraftResult.handoffReason || 'High-priority or sensitive topic detected.'}</span>
+                    </div>
+                  </div>
+                )}
 
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setReplyText(aiSuggestion);
-                      setAiSuggestion('');
-                    }}
-                  >
-                    Insert into Composer
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => {
-                      sendMessage(activeConv.id, aiSuggestion, 'human');
-                      setAiSuggestion('');
-                    }}
-                  >
-                    Send Now
-                  </Button>
+                {/* Draft Content Box */}
+                <div className="bg-white p-3 rounded-lg border border-indigo-100 shadow-2xs">
+                  <p className="text-xs text-slate-800 leading-relaxed font-normal whitespace-pre-wrap">
+                    {aiDraftResult.replyText}
+                  </p>
+                </div>
+
+                {/* Grounding Transparency / Sources */}
+                {(aiDraftResult.groundedSources.matchedProductNames.length > 0 ||
+                  aiDraftResult.groundedSources.matchedPolicySlugs.length > 0 ||
+                  aiDraftResult.groundedSources.matchedFaqQuestions.length > 0 ||
+                  aiDraftResult.groundedSources.verifiedPricesQuoted.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
+                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mr-1">
+                      Verified Sources:
+                    </span>
+
+                    {aiDraftResult.groundedSources.matchedProductNames.map((pName) => {
+                      const catalogProduct = products.find(
+                        (p) => p.name.toLowerCase() === pName.toLowerCase()
+                      );
+                      return (
+                        <span
+                          key={pName}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
+                        >
+                          <Tag className="w-2.5 h-2.5" />
+                          <span>{pName}</span>
+                          {catalogProduct && (
+                            <span className="text-emerald-800 font-semibold">
+                              ${catalogProduct.price}
+                              {catalogProduct.stockStatus === 'out_of_stock' && ' (Out of stock)'}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
+
+                    {aiDraftResult.groundedSources.matchedPolicySlugs.map((slug) => {
+                      const catalogPolicy = policies.find((p) => p.slug === slug);
+                      return (
+                        <span
+                          key={slug}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-medium"
+                        >
+                          <ShieldCheck className="w-2.5 h-2.5" />
+                          <span>Policy: {catalogPolicy?.name || slug}</span>
+                        </span>
+                      );
+                    })}
+
+                    {aiDraftResult.groundedSources.matchedFaqQuestions.map((q, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-medium"
+                      >
+                        <FileText className="w-2.5 h-2.5" />
+                        <span className="truncate max-w-[200px]" title={q}>FAQ: {q}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Actionable Suggested Tasks */}
+                {aiDraftResult.suggestedTasks.length > 0 && (
+                  <div className="flex flex-col gap-1.5 pt-1 border-t border-indigo-100/70">
+                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                      <Check className="w-3 h-3 text-[#635BFF]" />
+                      <span>Suggested Follow-up Tasks ({aiDraftResult.suggestedTasks.length})</span>
+                      <span className="text-[10px] text-slate-400 font-normal">Click to add to task board</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {aiDraftResult.suggestedTasks.map((st) => {
+                        const isCreated = createdTaskTitles.has(st.title);
+                        return (
+                          <div
+                            key={st.title}
+                            className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-xs shadow-2xs gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-medium text-slate-800 truncate" title={st.title}>
+                                {st.title}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate" title={st.rationale}>
+                                {st.rationale}
+                              </div>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant={isCreated ? 'subtle' : 'outline'}
+                              disabled={isCreated}
+                              onClick={() => handleCreateSuggestedTask(st)}
+                              icon={isCreated ? <Check className="w-3 h-3 text-emerald-600" /> : <Plus className="w-3 h-3" />}
+                              className="shrink-0 text-[11px] py-0.5 px-2"
+                            >
+                              {isCreated ? 'Added' : 'Add Task'}
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Quarantined Customer Memory / Commitments Notice */}
+                {aiDraftResult.stagedMemory?.quarantinedCommitments &&
+                  aiDraftResult.stagedMemory.quarantinedCommitments.length > 0 && (
+                    <div className="flex items-start gap-2 p-2 rounded bg-rose-50 border border-rose-200 text-[11px] text-rose-800">
+                      <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold text-rose-900">Quarantined Customer Claim: </span>
+                        <span>
+                          {aiDraftResult.stagedMemory.quarantinedCommitments
+                            .map((qc) => `"${qc.claim}" (${qc.reason})`)
+                            .join('; ')}{' '}
+                          — not auto-saved to memory. Requires agent verification.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                {/* Bottom Actions */}
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[10px] text-slate-400">
+                    Draft will not be sent automatically. Review and edit before sending.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleInsertDraft}
+                    >
+                      Insert into Composer
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        sendMessage(activeConv.id, aiDraftResult.replyText, 'human');
+                        setAiDraftResult(null);
+                      }}
+                    >
+                      Send Now
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -541,7 +746,7 @@ export const InboxView: React.FC = () => {
                         key={tone}
                         onClick={() => {
                           setReplyTone(tone);
-                          if (aiSuggestion) handleGenerateSuggestion(tone);
+                          if (aiDraftResult) handleGenerateSuggestion(tone);
                         }}
                         className={`px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer ${
                           replyTone === tone
