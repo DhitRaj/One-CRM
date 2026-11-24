@@ -582,7 +582,7 @@ export const InboxView: React.FC = () => {
                           {[40, 70, 30, 90, 60, 45, 80, 100, 35, 75, 50, 95, 60, 85, 40, 70, 50, 65, 30, 80].map((h, i) => (
                             <div
                               key={i}
-                              style={{ height: `${isPlaying ? Math.max(20, (h * Math.random()).toFixed(0)) : h}%` }}
+                              style={{ height: `${isPlaying ? Math.max(20, Math.round(h * Math.random())) : h}%` }}
                               className={`flex-1 rounded-full transition-all duration-200 ${
                                 isPlaying ? 'bg-amber-600 animate-pulse' : 'bg-amber-300'
                               }`}
@@ -729,7 +729,12 @@ export const InboxView: React.FC = () => {
                           <span>Catalog Product: {pName}</span>
                           {catalogProduct && (
                             <span className="text-emerald-800 font-semibold">
-                              (${catalogProduct.price} • {catalogProduct.stockStatus === 'in_stock' ? 'In stock' : 'Out of stock'})
+                              (${catalogProduct.price} • {
+                                catalogProduct.availability === 'in_stock' ? 'In stock' :
+                                catalogProduct.availability === 'low_stock' ? 'Low stock' :
+                                catalogProduct.availability === 'preorder' ? 'Preorder' :
+                                'Out of stock'
+                              })
                             </span>
                           )}
                         </span>
@@ -744,7 +749,7 @@ export const InboxView: React.FC = () => {
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-medium"
                         >
                           <ShieldCheck className="w-2.5 h-2.5" />
-                          <span>Policy: {catalogPolicy?.name || slug}</span>
+                          <span>Policy: {catalogPolicy?.title || slug}</span>
                         </span>
                       );
                     })}

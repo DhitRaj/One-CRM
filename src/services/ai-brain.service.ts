@@ -1,14 +1,15 @@
-import type { 
-  CustomerIntent, 
-  Product, 
-  FAQ, 
-  Policy 
+import type {
+  CustomerIntent,
+  Product,
+  FAQ,
+  Policy
 } from '../types';
-import type { 
-  AIDraftRequest, 
-  AIDraftResponse, 
-  AISuggestedTask, 
-  StagedMemoryCandidate 
+import type {
+  AIDraftRequest,
+  AIDraftResponse,
+  AISuggestedTask,
+  StagedMemoryCandidate
+
 } from '../types/ai-brain';
 
 // Maximum capacity constants for customer memory safety

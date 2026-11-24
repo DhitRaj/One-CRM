@@ -436,7 +436,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     setCustomers((prev) => [newCustomer, ...prev]);
-    
+
     // Add activity
     setActivities((prev) => [
       {
@@ -525,9 +525,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (!isDemoMode && isConfigured && currentWorkspace?.id) {
       customerService.addCustomerNote(
-        currentWorkspace.id, 
-        customerId, 
-        newNote.author, 
+        currentWorkspace.id,
+        customerId,
+        newNote.author,
         newNote.text
       ).catch(err => {
         console.warn('Backend note save failed:', err);
@@ -941,11 +941,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((p) =>
         p.id === id
           ? {
-              ...p,
-              content,
-              summary,
-              lastUpdated: new Date().toISOString().split('T')[0]
-            }
+            ...p,
+            content,
+            summary,
+            lastUpdated: new Date().toISOString().split('T')[0]
+          }
           : p
       )
     );
