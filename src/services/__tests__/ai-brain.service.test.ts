@@ -124,6 +124,84 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
       expect(res.detectedSignals?.hasCriticalIncident).toBe(false);
       expect(res.detectedIntent).not.toBe('complaint');
     });
+
+    it('does not trigger critical incident for simulated failure in staging test environment for documentation', async () => {
+      const res = await generate(
+        'In our staging test environment we simulated a sensor failure for documentation purposes.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(false);
+      expect(res.detectedIntent).not.toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(false);
+    });
+
+    it('retains real critical incident when mixed with a separate staging/simulation clause', async () => {
+      const res = await generate(
+        'In our staging test environment we simulated a sensor failure for documentation purposes, but our production gateway is offline.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(true);
+      expect(res.suggestedTasks.some((t) => t.type === 'resolve_complaint' && t.priority === 'high')).toBe(true);
+    });
+
+    it('excludes standalone simulated sensor failure for documentation purposes', async () => {
+      const res = await generate('We simulated a sensor failure for documentation purposes.');
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(false);
+      expect(res.detectedIntent).not.toBe('complaint');
+    });
+
+    it('detects active production sensor failing right now', async () => {
+      const res = await generate(
+        'The production sensor is failing right now and customers are affected.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(true);
+    });
+
+    it('retains critical incident when simulation is followed by "but production gateway is currently failing"', async () => {
+      const res = await generate(
+        'We simulated a sensor failure for documentation, but the production gateway is currently failing and customers are offline.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(true);
+    });
+
+    it('retains critical incident when testing scenario is paired with "while our live gateway is offline"', async () => {
+      const res = await generate(
+        'Testing the failure scenario while our live gateway is offline.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(true);
+    });
+
+    it('retains critical incident when staging simulation is paired with ", and a real gateway outage"', async () => {
+      const res = await generate(
+        'The staging test simulated a sensor failure, and a real gateway outage is affecting customers.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(true);
+    });
+
+    it('retains critical incident when simulation is followed by "but the actual sensor is still failing"', async () => {
+      const res = await generate(
+        'We simulated a sensor failure for documentation purposes, but the actual sensor is still failing.'
+      );
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.requiresHumanHandoff).toBe(true);
+    });
   });
 
   describe('C. Cancellation & Entity Conflict Handling', () => {
@@ -347,6 +425,20 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
       expect(res.requiresHumanHandoff).toBe(true);
       expect(res.detectedSignals?.hasCancellationIntent).toBe(true);
       expect(res.detectedSignals?.hasRefundRequest).toBe(true);
+      expect(res.replyText).not.toMatch(/your order has been cancel+ed|refund has been processed/i);
+    });
+
+    it('detects both cancellation and refund with preserved order target for "issue a refund"', async () => {
+      const res = await generate('Please cancel my order #555 and issue a refund.');
+
+      expect(res.requiresHumanHandoff).toBe(true);
+      expect(res.detectedIntent).toBe('complaint');
+      expect(res.detectedSignals?.hasCancellationIntent).toBe(true);
+      expect(res.detectedSignals?.cancellationTargets).toContain('order');
+      expect(res.detectedSignals?.hasRefundRequest).toBe(true);
+      expect(res.detectedSignals?.refundTargets).toContain('order #555');
+      expect(res.suggestedTasks.some((t) => t.type === 'resolve_complaint')).toBe(true);
+      expect(res.replyText).toMatch(/refund/i);
       expect(res.replyText).not.toMatch(/your order has been cancel+ed|refund has been processed/i);
     });
   });

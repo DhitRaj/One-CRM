@@ -35,7 +35,7 @@ export const CRITICAL_INCIDENT_PATTERNS = [
 ];
 
 export const HARDWARE_INCIDENT_PATTERNS = [
-  /\b(?:gateway|controller|hub|sensor|device|station|pod|omnisensor)(?:\s+[a-z0-9.-]+){0,4}\s+(?:is\s+|are\s+|has\s+|have\s+)?(?:(?:no\s+longer|not)\s+)?(down|offline|stopped\s+(?:responding|transmitting|reporting|communicating)|sending\s+data|responding|communicating|keeps\s+(?:disconnecting|going\s+offline)|dead|unresponsive|crashed|failed|isn'?t\s+working|not\s+working|is\s+broken|lost\s+connectivity)\b/i,
+  /\b(?:gateway|controller|hub|sensor|device|station|pod|omnisensor)(?:\s+[a-z0-9.-]+){0,4}\s+(?:is\s+|are\s+|has\s+|have\s+)?(?:(?:no\s+longer|not|currently|still|now|already)\s+)?(down|offline|stopped\s+(?:responding|transmitting|reporting|communicating)|sending\s+data|responding|communicating|keeps\s+(?:disconnecting|going\s+offline)|dead|unresponsive|crashed|failed|failing|isn'?t\s+working|not\s+working|is\s+broken|lost\s+connectivity)\b/i,
   /\b(?:gateway|controller|hub|sensor|device|station|pod|omnisensor)(?:\s+[a-z0-9.-]+){0,4}\s+(?:is\s+not|isn'?t)\s+(?:sending\s+data|responding|transmitting|communicating|working)\b/i,
   /\bneither(?:\s+(?:of\s+them|one|product|unit|device))?\s+(?:is|are)\s+(?:working|responding|sending\s+data|transmitting|online)\b/i,
   /\b(hub|gateway|controller|sensor|pod)\s+offline\b/i,
@@ -50,10 +50,10 @@ export const HYPOTHETICAL_OR_INQUIRY_INCIDENT_PATTERNS = [
   /\bdocumenting\s+(?:the\s+)?expected\s+behavior\b/i,
   /\bif\s+(?:(?:our|a|the|my|both)\s+)?(?:system|server|database|network|gateway|hub|controller|sensor|products?|units?|devices?|everything)\s+(?:goes|is|was|were|stops|disappeared|fail|failed)\b/i,
   /\bplanning\s+a\s+(recovery|failover|maintenance|drill|test)\b/i,
-  /\b(drill|simulation|routine\s+check|training\s+(exercise|simulation))\b/i,
+  /\b(drill|simulation|simulated|routine\s+check|training\s+(exercise|simulation))\b/i,
   /\bwe\s+are\s+testing\s+(offline\s+recovery|gateway\s+failure|failover)\b/i,
   /\bi\s+am\s+testing\s+data\s+recovery\b/i,
-  /\b(in\s+(our|a|the)\s+(test|staging|dev)\s+environment)\b/i,
+  /\b(in\s+(our|a|the)\s+(?:(?:test|staging|dev|qa|sandbox)\s+){1,2}environment)\b/i,
   /\b(working\s+(normally|perfectly)|sending\s+data\s+normally|is\s+not\s+down|is\s+working\s+now|working\s+now|working\s+fine|running\s+fine|operating\s+normally|haven't\s+lost)\b/i,
   /\b(a\s+single|one)\s+(document|file)\b.*\b(local\s+computer|laptop|pc)\b/i,
   /\blost\s+one\s+(document|file)\s+on\s+my\s+local\s+computer\b/i,
@@ -143,7 +143,7 @@ export const CANCELLATION_THREAT_PATTERNS = [
 
 // 4d. Refund Negation & Requests
 export const REFUND_NEGATION_PATTERNS = [
-  /\b(don'?t|do\s+not|never)\s+(want|need|ask\s+for|request|demand|promise)\s+(me\s+)?(a\s+)?(refund|money\s+back)\b/i,
+  /\b(don'?t|do\s+not|never)\s+(want|need|ask\s+for|request|demand|promise|issue|process|provide)\s+(me\s+)?(a\s+)?(refund|money\s+back)\b/i,
   /\b(don'?t|do\s+not|no\s+need\s+for|not\s+asking\s+for|without\s+(?:requesting\s+)?)\s*(a\s+)?(refund|money\s+back)\b/i,
   /\b(don'?t|do\s+not)\s+refund\b/i,
   /\b(don'?t|do\s+not|never)\s+cancel\s+or\s+refund\b/i,
@@ -154,7 +154,7 @@ export const REFUND_NEGATION_PATTERNS = [
 ];
 
 export const REFUND_PATTERNS = [
-  /\b(want|need|give\s+me|demand|requesting|get)\s+(a\s+)?(refund|shipping\s+refunded)\b/i,
+  /\b(want|need|give\s+me|demand|requesting|get|issue|process|provide)\s+(a\s+)?(refund|shipping\s+refunded)\b/i,
   /\brefund\s+my\s+money\b/i,
   /\b(refund\s+me|money\s+back)\b/i,
   /\brefund\s+(?:for\s+)?(?:the\s+)?(product(?:\s+[a-z0-9#]+)?|order(?:\s*[a-z0-9#]+)?|item|shipping|difference|amount)\b/i,
@@ -620,10 +620,15 @@ const normalizeStem = (word: string): string => {
  * Evaluates independent signals from a customer message.
  */
 export const detectSignals = (text: string, channel?: string): AIDetectedSignals => {
-  const isHypotheticalOrInquiry = isHypotheticalOrInquiryIncident(text);
-  const isAudioOrMusicDevice = /\b(audio|music|studio|usb|sound)\s+hub\b/i.test(text) && !/\b(energy|optimizer)\b/i.test(text);
-  const hasHardwareIncident = !isHypotheticalOrInquiry && !isAudioOrMusicDevice && HARDWARE_INCIDENT_PATTERNS.some((p) => p.test(text));
-  const hasCriticalIncident = !isHypotheticalOrInquiry && (CRITICAL_INCIDENT_PATTERNS.some((p) => p.test(text)) || hasHardwareIncident);
+  const incidentClauses = splitClauses(text);
+  const hasHardwareIncident = incidentClauses.some((clause) => {
+    if (isHypotheticalOrInquiryIncident(clause)) return false;
+    const isAudioOrMusicDevice = /\b(audio|music|studio|usb|sound)\s+hub\b/i.test(clause) && !/\b(energy|optimizer)\b/i.test(clause);
+    return !isAudioOrMusicDevice && HARDWARE_INCIDENT_PATTERNS.some((p) => p.test(clause));
+  });
+  const hasCriticalIncident = hasHardwareIncident || incidentClauses.some(
+    (clause) => !isHypotheticalOrInquiryIncident(clause) && CRITICAL_INCIDENT_PATTERNS.some((p) => p.test(clause))
+  );
 
   const isPriceNegatedOrSatisfied = PRICE_NEGATION_PATTERNS.some((p) => p.test(text));
   const hasPriceDispute = !isPriceNegatedOrSatisfied && PRICE_DISPUTE_PATTERNS.some((p) => p.test(text));
