@@ -89,6 +89,36 @@ export interface AIDraftRequest {
 }
 
 // ============================================================================
+// 4.5. DETECTED MULTI-INTENT SIGNALS
+// ============================================================================
+export interface AIDetectedSignals {
+  hasCriticalIncident?: boolean;
+  hasPriceDispute?: boolean;
+  hasPriceNegotiation?: boolean;
+  hasCancellationIntent?: boolean;
+  hasCancellationThreat?: boolean;
+  hasCancellationNegation?: boolean;
+  hasCancellationDenial?: boolean;
+  cancellationTargetScope?: 'order' | 'subscription' | 'account' | 'mixed' | 'unspecified';
+  cancellationTargets?: Array<'order' | 'subscription' | 'account'>;
+  retentionTargets?: Array<'order' | 'subscription' | 'account'>;
+  cancellationClarificationNeeded?: boolean;
+  hasSameEntityConflict?: boolean;
+  hasRefundRequest?: boolean;
+  hasRefundNegation?: boolean;
+  refundTargets?: string[];
+  refundNegatedTargets?: string[];
+  refundClarificationNeeded?: boolean;
+  hasDefectiveProduct?: boolean;
+  hasReplacementRequest?: boolean;
+  hasUrgency?: boolean;
+  hasCallbackRequest?: boolean;
+  hasCallbackOnlyPreference?: boolean;
+  hasUnverifiedCommitmentClaim?: boolean;
+  isProductAmbiguous?: boolean;
+}
+
+// ============================================================================
 // 5. AI DRAFT RESPONSE CONTRACT (Unified across Live & Demo Mode)
 // ============================================================================
 export interface AIDraftResponse {
@@ -100,6 +130,7 @@ export interface AIDraftResponse {
   replyText: string;
   detectedIntent: CustomerIntent;
   intentConfidence: number; // 0.00 to 1.00
+  detectedSignals?: AIDetectedSignals;
   
   // Grounding & Verification Metadata
   groundedSources: {
