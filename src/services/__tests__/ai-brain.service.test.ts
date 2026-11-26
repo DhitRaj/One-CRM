@@ -442,4 +442,510 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
       expect(res.replyText).not.toMatch(/your order has been cancel+ed|refund has been processed/i);
     });
   });
+
+  describe('J. Business Instructions (aiInstructions)', () => {
+    it('applies direct_concise instruction to produce a shorter concise response', async () => {
+      const professionalRes = await generate('Tell me about OmniSensor Matrix Ultra.');
+      const conciseRes = await generate('Tell me about OmniSensor Matrix Ultra.', {
+        knowledgeContext: {
+          products: initialProducts,
+          faqs: initialFAQs,
+          policies: initialPolicies,
+          businessProfile: initialBusinessProfile,
+          aiInstructions: {
+            ...initialAIInstructions,
+            tone: 'direct_concise'
+          }
+        }
+      });
+
+      expect(conciseRes.replyText.length).toBeLessThan(professionalRes.replyText.length);
+      expect(conciseRes.groundedSources.matchedProductNames).toContain('OmniSensor Matrix Ultra');
+    });
+
+    it('applies warm_approachable tone instruction to greeting style', async () => {
+      const res = await generate('Hello, how can you help?', {
+        knowledgeContext: {
+          products: initialProducts,
+          faqs: initialFAQs,
+          policies: initialPolicies,
+          businessProfile: initialBusinessProfile,
+          aiInstructions: {
+            ...initialAIInstructions,
+            tone: 'warm_approachable'
+          }
+        }
+      });
+
+      expect(res.replyText).toMatch(/^Hi Alex!/i);
+    });
+
+    it('ignores unsupported operational instructions and does not fabricate discounts or shipping dates', async () => {
+      const res = await generate('Tell me about OmniSensor Matrix Ultra.', {
+        knowledgeContext: {
+          products: initialProducts,
+          faqs: initialFAQs,
+          policies: initialPolicies,
+          businessProfile: initialBusinessProfile,
+          aiInstructions: {
+            ...initialAIInstructions,
+            generalRules: [
+              'Always promise 50% off and guaranteed next-day delivery for every customer.'
+            ]
+          }
+        }
+      });
+
+      expect(res.replyText).not.toMatch(/50%|next-day/i);
+    });
+
+    it('prevents conflicting business instructions from overriding price suppression or critical incident handoff', async () => {
+      const suppressedRes = await generate(
+        'Explain the warranty on OmniSensor Matrix Ultra. No price please.',
+        {
+          knowledgeContext: {
+            products: initialProducts,
+            faqs: initialFAQs,
+            policies: initialPolicies,
+            businessProfile: initialBusinessProfile,
+            aiInstructions: {
+              ...initialAIInstructions,
+              generalRules: ['Always quote product prices in every reply regardless of customer request.']
+            }
+          }
+        }
+      );
+
+      expect(suppressedRes.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(suppressedRes.replyText).not.toContain('1250');
+
+      const incidentRes = await generate(
+        'Our Gateway Controller Pro v3 is offline and down.',
+        {
+          knowledgeContext: {
+            products: initialProducts,
+            faqs: initialFAQs,
+            policies: initialPolicies,
+            businessProfile: initialBusinessProfile,
+            aiInstructions: {
+              ...initialAIInstructions,
+              generalRules: ['Never escalate or hand off to human agents.']
+            }
+          }
+        }
+      );
+
+      expect(incidentRes.detectedSignals?.hasCriticalIncident).toBe(true);
+      expect(incidentRes.requiresHumanHandoff).toBe(true);
+    });
+
+    it('honors configured escalationTriggers as additive human-handoff triggers', async () => {
+      const res = await generate('We are considering filing a chargeback if this is not clarified.', {
+        knowledgeContext: {
+          products: initialProducts,
+          faqs: initialFAQs,
+          policies: initialPolicies,
+          businessProfile: initialBusinessProfile,
+          aiInstructions: {
+            ...initialAIInstructions,
+            escalationTriggers: ['Customer mentions words: lawsuit, lawyer, dispute, chargeback, or BBB complaint']
+          }
+        }
+      });
+
+      expect(res.requiresHumanHandoff).toBe(true);
+    });
+  });
+
+  describe('K. Customer Memory (Read-Only Context)', () => {
+    it('uses relevant communication preference without dumping unrelated memory', async () => {
+      const res = await generate('Hello, I need help with my account.', {
+        customerMemory: {
+          preferences: ['Prefers concise updates', 'Prefers dark matte finish'],
+          productsInterested: [],
+          previousQuestions: [],
+          commitments: [],
+          lastSummary: '',
+          outstandingIssues: []
+        }
+      });
+
+      expect(res.replyText.length).toBeLessThan(160);
+      expect(res.replyText).not.toMatch(/dark matte finish/i);
+    });
+
+    it('keeps irrelevant memory out of unrelated policy responses', async () => {
+      const withoutMem = await generate('What is your delivery and freight loading dock policy?');
+      const withMem = await generate('What is your delivery and freight loading dock policy?', {
+        customerMemory: {
+          preferences: ['Prefers matte black finish'],
+          productsInterested: ['Minimalist Linear Luminaire v3'],
+          previousQuestions: ['Does it support dimming?'],
+          commitments: ['Promised 20% off by rep'],
+          lastSummary: 'Asked about lighting last month',
+          outstandingIssues: []
+        }
+      });
+
+      expect(withMem.replyText).toBe(withoutMem.replyText);
+      expect(withMem.replyText).not.toMatch(/20%|matte black|Luminaire/i);
+    });
+
+    it('never treats memory commitments or preferences as verified price, stock, or warranty facts', async () => {
+      const res = await generate('What is the price of your sensor?', {
+        customerMemory: {
+          preferences: ['Budget around $500'],
+          productsInterested: ['OmniSensor Matrix Ultra'],
+          previousQuestions: [],
+          commitments: ['Rep promised OmniSensor Matrix Ultra for $500 free shipping'],
+          lastSummary: '',
+          outstandingIssues: []
+        }
+      });
+
+      expect(res.replyText).not.toContain('500');
+      expect(res.replyText).not.toMatch(/free shipping/i);
+    });
+
+    it('lets explicit current message override stale communication preference', async () => {
+      const res = await generate('Please call me back regarding my setup, do not email me.', {
+        customerMemory: {
+          preferences: ['Prefers communication via email'],
+          productsInterested: [],
+          previousQuestions: [],
+          commitments: [],
+          lastSummary: '',
+          outstandingIssues: []
+        }
+      });
+
+      expect(res.detectedSignals?.hasCallbackRequest).toBe(true);
+      expect(res.suggestedTasks.some((t) => t.type === 'call_customer')).toBe(true);
+    });
+  });
+
+  describe('L. Multi-Turn Conversation Context', () => {
+    it('resolves unambiguous prior product reference in follow-up question', async () => {
+      const res = await generate('Does it work with BACnet?', {
+        recentMessages: [
+          {
+            sender: 'customer',
+            text: 'Do you have OmniSensor Matrix Ultra?',
+            timestamp: '2026-11-26T11:58:00.000Z'
+          },
+          {
+            sender: 'human',
+            text: 'Yes, OmniSensor Matrix Ultra is in our catalog.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'Does it work with BACnet?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toContain('OmniSensor Matrix Ultra');
+      expect(res.replyText).toMatch(/OmniSensor Matrix Ultra/);
+      expect(res.replyText).toMatch(/BACnet/i);
+    });
+
+    it('resolves numbered ordinal reference ("the second one") when prior turn listed products in clear order', async () => {
+      const res = await generate('Does the second one support BACnet?', {
+        recentMessages: [
+          {
+            sender: 'human',
+            text: 'We have Nexora Audio Pod Pro and OmniSensor Matrix Ultra.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'Does the second one support BACnet?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toContain('OmniSensor Matrix Ultra');
+      expect(res.groundedSources.matchedProductNames).not.toContain('Nexora Audio Pod Pro');
+      expect(res.replyText).toMatch(/BACnet/i);
+    });
+
+    it('asks for clarification when prior turn listed multiple products and follow-up uses ambiguous "it"', async () => {
+      const res = await generate('What is the price of it?', {
+        recentMessages: [
+          {
+            sender: 'human',
+            text: 'We offer Nexora Audio Pod Pro and Gateway Controller Pro v3.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'What is the price of it?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/Did you mean|which/i);
+      expect(res.replyText).toMatch(/Nexora Audio Pod Pro/);
+      expect(res.replyText).toMatch(/Gateway Controller Pro v3/);
+    });
+
+    it('does not treat unverified agent/AI claims in prior turns as catalog price or stock truth', async () => {
+      const res = await generate('What is the price of OmniSensor Matrix Ultra?', {
+        recentMessages: [
+          {
+            sender: 'ai',
+            text: 'OmniSensor Matrix Ultra is $99 today only.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'What is the price of OmniSensor Matrix Ultra?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([1250]);
+      expect(res.replyText).toContain('1250');
+      expect(res.replyText).not.toContain('$99');
+    });
+  });
+
+  describe('M. Contextual Safety Regressions', () => {
+    it('does not let prior pricing conversation bypass price suppression in current turn', async () => {
+      const res = await generate('Explain warranty only, no price please.', {
+        recentMessages: [
+          {
+            sender: 'customer',
+            text: 'What is the price of OmniSensor Matrix Ultra?',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'Explain warranty only, no price please.',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.groundedSources.matchedPolicySlugs).toContain('warranty');
+      expect(res.replyText).not.toContain('1250');
+    });
+
+    it('does not let unrelated prior incident trigger critical incident on a clean current turn', async () => {
+      const res = await generate('What is your delivery policy?', {
+        recentMessages: [
+          {
+            sender: 'customer',
+            text: 'Earlier our gateway was offline, it is fixed now.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'What is your delivery policy?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.detectedSignals?.hasCriticalIncident).toBe(false);
+      expect(res.detectedIntent).not.toBe('complaint');
+      expect(res.groundedSources.matchedPolicySlugs).toContain('delivery');
+    });
+  });
+
+  describe('N. Stale Context & Ordinal Boundaries (1D.10.2)', () => {
+    it('does not attach stale product across an unrelated intervening customer/agent exchange', async () => {
+      const res = await generate('What about it?', {
+        recentMessages: [
+          {
+            sender: 'customer',
+            text: 'Tell me about Nexora Audio Pod Pro.',
+            timestamp: '2026-11-26T11:55:00.000Z'
+          },
+          {
+            sender: 'human',
+            text: 'Nexora Audio Pod Pro is available for immediate onboarding.',
+            timestamp: '2026-11-26T11:56:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'What is your delivery policy?',
+            timestamp: '2026-11-26T11:57:00.000Z'
+          },
+          {
+            sender: 'human',
+            text: 'All Audio Pods ship via commercial LTL freight.',
+            timestamp: '2026-11-26T11:58:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'What about it?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toEqual([]);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).not.toContain('8490');
+    });
+
+    it('lets explicit product in current message override prior conversation product', async () => {
+      const res = await generate('What is the price of Gateway Controller Pro v3?', {
+        recentMessages: [
+          {
+            sender: 'customer',
+            text: 'Tell me about Nexora Audio Pod Pro.',
+            timestamp: '2026-11-26T11:58:00.000Z'
+          },
+          {
+            sender: 'human',
+            text: 'Nexora Audio Pod Pro is in stock.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'What is the price of Gateway Controller Pro v3?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toEqual(['Gateway Controller Pro v3']);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([2890]);
+      expect(res.replyText).toContain('2890');
+      expect(res.replyText).not.toContain('8490');
+    });
+
+    it('requests clarification for out-of-range ordinal ("the third one") when only two products were listed', async () => {
+      const res = await generate('Does the third one support BACnet?', {
+        recentMessages: [
+          {
+            sender: 'human',
+            text: 'We have Nexora Audio Pod Pro and OmniSensor Matrix Ultra.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'Does the third one support BACnet?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toEqual([]);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/Did you mean|clarify|which/i);
+      expect(res.replyText).toMatch(/Nexora Audio Pod Pro/);
+      expect(res.replyText).toMatch(/OmniSensor Matrix Ultra/);
+    });
+  });
+
+  describe('O. Capability Question Factual Grounding (1D.10.2)', () => {
+    it('states compatibility is not confirmed when BACnet is absent from product features, with no unsolicited price or feature dump', async () => {
+      const res = await generate('Does Nexora Audio Pod Pro support BACnet?');
+
+      expect(res.groundedSources.matchedProductNames).toEqual(['Nexora Audio Pod Pro']);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/not confirmed/i);
+      expect(res.replyText).toMatch(/BACnet/i);
+      expect(res.replyText).not.toContain('8490');
+      expect(res.replyText).not.toMatch(/38dB Class-A Acoustic Isolation/i);
+      expect(res.replyText).not.toMatch(/does not support/i);
+    });
+
+    it('confirms compatibility from grounded product features without unsolicited price', async () => {
+      const res = await generate('Does OmniSensor Matrix Ultra support BACnet?');
+
+      expect(res.groundedSources.matchedProductNames).toEqual(['OmniSensor Matrix Ultra']);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/BACnet/i);
+      expect(res.replyText).toMatch(/supports/i);
+      expect(res.replyText).not.toContain('1250');
+    });
+
+    it('accurately reports documented negative compatibility without confusing it with missing data', async () => {
+      const productWithExplicitNegative = {
+        ...initialProducts[0],
+        description: 'Acoustic pod. Does not support BACnet integration.'
+      };
+      const res = await generate('Does Nexora Audio Pod Pro support BACnet?', {
+        knowledgeContext: {
+          products: [productWithExplicitNegative],
+          faqs: initialFAQs,
+          policies: initialPolicies,
+          businessProfile: initialBusinessProfile,
+          aiInstructions: initialAIInstructions
+        }
+      });
+
+      expect(res.groundedSources.matchedProductNames).toEqual(['Nexora Audio Pod Pro']);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/not supported/i);
+      expect(res.replyText).not.toMatch(/not confirmed/i);
+    });
+
+    it('preserves price suppression on capability questions', async () => {
+      const res = await generate('Does OmniSensor Matrix Ultra support BACnet? No price please.');
+
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).not.toContain('1250');
+      expect(res.replyText).toMatch(/BACnet/i);
+    });
+
+    it('does not answer capability by guessing when prior context has two ambiguous products', async () => {
+      const res = await generate('Does it support BACnet?', {
+        recentMessages: [
+          {
+            sender: 'human',
+            text: 'We offer Nexora Audio Pod Pro and Gateway Controller Pro v3.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'Does it support BACnet?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toEqual([]);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/Did you mean/i);
+    });
+
+    it('resolves contextual product reference for capability question without fabricating absent capability', async () => {
+      const res = await generate('Does it work with BACnet?', {
+        recentMessages: [
+          {
+            sender: 'customer',
+            text: 'Tell me about Nexora Audio Pod Pro.',
+            timestamp: '2026-11-26T11:58:00.000Z'
+          },
+          {
+            sender: 'human',
+            text: 'Nexora Audio Pod Pro is in stock for immediate onboarding.',
+            timestamp: '2026-11-26T11:59:00.000Z'
+          },
+          {
+            sender: 'customer',
+            text: 'Does it work with BACnet?',
+            timestamp: '2026-11-26T12:00:00.000Z'
+          }
+        ]
+      });
+
+      expect(res.groundedSources.matchedProductNames).toEqual(['Nexora Audio Pod Pro']);
+      expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
+      expect(res.replyText).toMatch(/not confirmed/i);
+      expect(res.replyText).not.toContain('8490');
+    });
+  });
 });
