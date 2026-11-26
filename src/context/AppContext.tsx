@@ -42,6 +42,19 @@ import { workspaceService } from '../services/workspace.service';
 import { syncService } from '../services/sync.service';
 import type { GroundedKnowledgeContext, AIDraftRequest, AIDraftResponse } from '../types/ai-brain';
 import { aiBrainService } from '../services/ai-brain.service';
+import {
+  appendOptimisticMessage,
+  applyTaskPatch,
+  beginTaskFieldMutations,
+  reconcileCreatedTask,
+  reconcilePersistedMessage,
+  restoreDeletedTask,
+  rollbackCreatedTask,
+  rollbackFailedMessage,
+  runWithLivePersistence,
+  settleTaskFieldMutations,
+  type TaskFieldLedger
+} from './persistence-helpers';
 
 export interface Toast {
   id: string;
@@ -102,10 +115,10 @@ interface AppContextType {
 
   // Tasks
   tasks: Task[];
-  addTask: (task: Omit<Task, 'id' | 'createdAt'>) => Task;
-  updateTask: (id: string, updates: Partial<Task>) => void;
-  deleteTask: (id: string) => void;
-  toggleTaskStatus: (id: string) => void;
+  addTask: (task: Omit<Task, 'id' | 'createdAt'>) => Promise<Task | null>;
+  updateTask: (id: string, updates: Partial<Task>) => Promise<boolean>;
+  deleteTask: (id: string) => Promise<boolean>;
+  toggleTaskStatus: (id: string) => Promise<boolean>;
 
   // Business Brain: Products
   products: Product[];
@@ -246,6 +259,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'Your business received 24 enquiries today across WhatsApp, Phone, Web, and Social channels. 5 customers are showing strong buying intent. 3 follow-ups are overdue and 2 conversations need your urgent attention.'
   );
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
+  const taskFieldLedgerRef = React.useRef<TaskFieldLedger>(new Map());
+  const inFlightDeletePatchesRef = React.useRef<Map<string, Partial<Task>>>(new Map());
 
   // Sync state to localStorage safely for offline resilience
   useEffect(() => {
@@ -543,59 +558,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Conversations & Messaging
   const sendMessage = async (
-    conversationId: string, 
-    text: string, 
+    conversationId: string,
+    text: string,
     sender: 'human' | 'customer' = 'human'
   ): Promise<boolean> => {
-    if (!text.trim()) return false;
+    const trimmedText = text.trim();
+    if (!trimmedText) return false;
 
+    const targetConv = conversations.find((c) => c.id === conversationId);
+    const previousConvMeta = targetConv
+      ? {
+          status: targetConv.status,
+          unread: targetConv.unread,
+          lastMessageText: targetConv.lastMessageText,
+          lastMessageTimestamp: targetConv.lastMessageTimestamp
+        }
+      : undefined;
+
+    const tempId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const newMessage: Message = {
-      id: `msg-${Date.now()}`,
+      id: tempId,
       conversationId,
       sender,
       senderName: sender === 'human' ? (user?.user_metadata?.full_name || 'Alex Morgan') : 'Customer',
-      text: text.trim(),
+      text: trimmedText,
       timestamp: 'Just now',
-      channel: 'web'
+      channel: targetConv?.channel || 'web'
     };
 
-    setConversations((prev) =>
-      prev.map((conv) => {
-        if (conv.id === conversationId) {
-          newMessage.channel = conv.channel;
-          return {
-            ...conv,
-            messages: [...conv.messages, newMessage],
-            lastMessageText: text.trim(),
-            lastMessageTimestamp: 'Just now',
-            status: sender === 'human' ? 'open' : conv.status,
-            unread: sender === 'customer'
-          };
-        }
-        return conv;
+    setConversations((prev) => appendOptimisticMessage(prev, conversationId, newMessage, sender));
+
+    const isLive = Boolean(!isDemoMode && isConfigured && currentWorkspace?.id);
+    const workspaceId = currentWorkspace?.id || '';
+    const { ok, result } = await runWithLivePersistence(isLive, () =>
+      conversationService.sendMessage(workspaceId, conversationId, {
+        sender: newMessage.sender,
+        senderName: newMessage.senderName,
+        text: newMessage.text,
+        timestamp: new Date().toISOString(),
+        channel: newMessage.channel
       })
     );
 
-    let backendSuccess = true;
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      try {
-        await conversationService.sendMessage(currentWorkspace.id, conversationId, {
-          sender: newMessage.sender,
-          senderName: newMessage.senderName,
-          text: newMessage.text,
-          timestamp: new Date().toISOString(),
-          channel: newMessage.channel
-        });
-      } catch (err) {
-        console.error('Backend message save failed:', err);
-        backendSuccess = false;
-        addToast({
-          title: 'Message Delivery Failed',
-          description: 'Failed to persist message to live backend.',
-          type: 'error'
-        });
-        return false;
-      }
+    if (!ok || (isLive && !result?.data)) {
+      setConversations((prev) => rollbackFailedMessage(prev, conversationId, tempId, previousConvMeta));
+      addToast({
+        title: 'Message Delivery Failed',
+        description: 'Could not save message. Your draft is preserved—please try again.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    if (isLive && result?.data) {
+      setConversations((prev) => reconcilePersistedMessage(prev, conversationId, tempId, result.data!));
     }
 
     // Add activity
@@ -604,13 +620,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: `act-${Date.now()}`,
         type: 'message',
         title: sender === 'human' ? 'Message Sent' : 'Message Received',
-        description: text.trim().slice(0, 70) + (text.length > 70 ? '...' : ''),
+        description: trimmedText.slice(0, 70) + (trimmedText.length > 70 ? '...' : ''),
         timestamp: 'Just now'
       },
       ...prev
     ]);
 
-    return backendSuccess;
+    return true;
   };
 
   const generateAIDraft = async (
@@ -735,38 +751,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Tasks CRUD
-  const addTask = (taskData: Omit<Task, 'id' | 'createdAt'>) => {
+  const addTask = async (taskData: Omit<Task, 'id' | 'createdAt'>): Promise<Task | null> => {
+    const tempId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const newTask: Task = {
       ...taskData,
-      id: `task-${Date.now()}`,
+      id: tempId,
       createdAt: new Date().toISOString().split('T')[0]
     };
     setTasks((prev) => [newTask, ...prev]);
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      taskService.createTask(currentWorkspace.id, taskData).catch(err => {
-        console.warn('Backend task create failed:', err);
+    const isLive = Boolean(!isDemoMode && isConfigured && currentWorkspace?.id);
+    const workspaceId = currentWorkspace?.id || '';
+    const { ok, result } = await runWithLivePersistence(isLive, () =>
+      taskService.createTask(workspaceId, taskData)
+    );
+
+    if (!ok || (isLive && !result?.data)) {
+      setTasks((prev) => rollbackCreatedTask(prev, tempId));
+      addToast({
+        title: 'Task Creation Failed',
+        description: 'Could not save task to workspace. Please try again.',
+        type: 'error'
       });
+      return null;
+    }
+
+    const finalTask = isLive && result?.data ? result.data : newTask;
+    if (isLive && result?.data) {
+      setTasks((prev) => reconcileCreatedTask(prev, tempId, result.data!));
     }
 
     addToast({
       title: 'Task Created',
-      description: `${newTask.title} has been scheduled.`,
+      description: `${finalTask.title} has been scheduled.`,
       type: 'success'
     });
 
-    return newTask;
+    return finalTask;
   };
 
-  const updateTask = (id: string, updates: Partial<Task>) => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, ...updates } : t))
+  const updateTask = async (id: string, updates: Partial<Task>): Promise<boolean> => {
+    const existing = tasks.find((t) => t.id === id);
+    const capturedVersions = beginTaskFieldMutations(
+      taskFieldLedgerRef.current,
+      id,
+      existing,
+      updates
+    );
+    setTasks((prev) => applyTaskPatch(prev, id, updates));
+
+    const isLive = Boolean(!isDemoMode && isConfigured && currentWorkspace?.id);
+    const workspaceId = currentWorkspace?.id || '';
+    const { ok } = await runWithLivePersistence(isLive, () =>
+      taskService.updateTask(workspaceId, id, updates)
     );
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      taskService.updateTask(currentWorkspace.id, id, updates).catch(err => {
-        console.warn('Backend task update failed:', err);
+    const reconcilePatch = settleTaskFieldMutations(
+      taskFieldLedgerRef.current,
+      id,
+      updates,
+      capturedVersions,
+      ok
+    );
+    if (existing && Object.keys(reconcilePatch).length > 0) {
+      setTasks((prev) => applyTaskPatch(prev, id, reconcilePatch));
+    }
+
+    if (!ok) {
+      addToast({
+        title: 'Task Update Failed',
+        description: 'Could not save task changes. Previous values restored.',
+        type: 'error'
       });
+      return false;
+    }
+
+    const inFlightDeletePatch = inFlightDeletePatchesRef.current.get(id);
+    if (inFlightDeletePatch) {
+      inFlightDeletePatchesRef.current.set(id, { ...inFlightDeletePatch, ...updates });
     }
 
     addToast({
@@ -774,15 +836,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: 'Task details updated.',
       type: 'info'
     });
+    return true;
   };
 
-  const deleteTask = (id: string) => {
+  const deleteTask = async (id: string): Promise<boolean> => {
+    const originalIndex = tasks.findIndex((t) => t.id === id);
+    const deletedTask = originalIndex >= 0 ? tasks[originalIndex] : undefined;
+
+    inFlightDeletePatchesRef.current.set(id, {});
     setTasks((prev) => prev.filter((t) => t.id !== id));
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      taskService.deleteTask(currentWorkspace.id, id).catch(err => {
-        console.warn('Backend task delete failed:', err);
+    const isLive = Boolean(!isDemoMode && isConfigured && currentWorkspace?.id);
+    const workspaceId = currentWorkspace?.id || '';
+    const { ok } = await runWithLivePersistence(isLive, () =>
+      taskService.deleteTask(workspaceId, id)
+    );
+
+    const concurrentPatch = inFlightDeletePatchesRef.current.get(id);
+    inFlightDeletePatchesRef.current.delete(id);
+
+    if (!ok) {
+      if (deletedTask) {
+        setTasks((prev) => restoreDeletedTask(prev, deletedTask, originalIndex, concurrentPatch));
+      }
+      addToast({
+        title: 'Task Deletion Failed',
+        description: 'Could not remove task from workspace. Task restored.',
+        type: 'error'
       });
+      return false;
     }
 
     addToast({
@@ -790,27 +872,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: 'Task item removed from board.',
       type: 'warning'
     });
+    return true;
   };
 
-  const toggleTaskStatus = (id: string) => {
-    let nextStatus: TaskStatus = 'completed';
-    setTasks((prev) =>
-      prev.map((t) => {
-        if (t.id === id) {
-          nextStatus = t.status === 'completed' ? 'pending' : 'completed';
-          return {
-            ...t,
-            status: nextStatus
-          };
-        }
-        return t;
-      })
+  const toggleTaskStatus = async (id: string): Promise<boolean> => {
+    const existing = tasks.find((t) => t.id === id);
+    if (!existing) return false;
+    const nextStatus: TaskStatus = existing.status === 'completed' ? 'pending' : 'completed';
+    const updates: Partial<Task> = { status: nextStatus };
+
+    const capturedVersions = beginTaskFieldMutations(
+      taskFieldLedgerRef.current,
+      id,
+      existing,
+      updates
+    );
+    setTasks((prev) => applyTaskPatch(prev, id, updates));
+
+    const isLive = Boolean(!isDemoMode && isConfigured && currentWorkspace?.id);
+    const workspaceId = currentWorkspace?.id || '';
+    const { ok } = await runWithLivePersistence(isLive, () =>
+      taskService.updateTask(workspaceId, id, updates)
     );
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      taskService.updateTask(currentWorkspace.id, id, { status: nextStatus }).catch(err => {
-        console.warn('Backend task status update failed:', err);
+    const reconcilePatch = settleTaskFieldMutations(
+      taskFieldLedgerRef.current,
+      id,
+      updates,
+      capturedVersions,
+      ok
+    );
+    if (Object.keys(reconcilePatch).length > 0) {
+      setTasks((prev) => applyTaskPatch(prev, id, reconcilePatch));
+    }
+
+    if (!ok) {
+      addToast({
+        title: 'Task Update Failed',
+        description: 'Could not update task status. Previous status restored.',
+        type: 'error'
       });
+      return false;
+    }
+
+    const inFlightDeletePatch = inFlightDeletePatchesRef.current.get(id);
+    if (inFlightDeletePatch) {
+      inFlightDeletePatchesRef.current.set(id, { ...inFlightDeletePatch, status: nextStatus });
     }
 
     addToast({
@@ -818,6 +925,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: `Task marked as ${nextStatus}.`,
       type: 'success'
     });
+    return true;
   };
 
   // Products CRUD

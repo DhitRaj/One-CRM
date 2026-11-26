@@ -192,7 +192,7 @@ export const InboxView: React.FC = () => {
     setCreatingTaskTitles((prev) => new Set([...prev, st.title]));
     try {
       // Priority 4: Preserve unestablished due date as empty string; do not manufacture arbitrary deadlines
-      const newTask = addTask({
+      const newTask = await addTask({
         title: st.title,
         customerId: activeConv.customerId,
         customerName: activeConv.customerName,
