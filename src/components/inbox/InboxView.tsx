@@ -47,6 +47,12 @@ import {
   startGeneration,
   type AIGenerationLifecycleState,
 } from './ai-generation-lifecycle';
+import {
+  acquireSuggestedTaskLock,
+  buildSuggestedTaskIdentity,
+  isSuggestedTaskAlreadyCreated,
+  releaseSuggestedTaskLock,
+} from './suggested-task-helpers';
 
 export const InboxView: React.FC = () => {
   const { currentWorkspace, isDemoMode } = useAuth();
@@ -81,8 +87,10 @@ export const InboxView: React.FC = () => {
   const [composerState, setComposerState] = useState<BoundComposerState>(EMPTY_COMPOSER_STATE);
   const [replyTone, setReplyTone] = useState<'professional' | 'friendly' | 'concise'>('professional');
   const [aiDraftResult, setAiDraftResult] = useState<AIDraftResponse | null>(null);
-  const [createdTaskTitles, setCreatedTaskTitles] = useState<Set<string>>(new Set());
-  const [creatingTaskTitles, setCreatingTaskTitles] = useState<Set<string>>(new Set());
+  const [createdTaskKeys, setCreatedTaskKeys] = useState<Set<string>>(new Set());
+  const [creatingTaskKeys, setCreatingTaskKeys] = useState<Set<string>>(new Set());
+  const inFlightTaskLocksRef = useRef<Map<string, number>>(new Map());
+  const nextTaskLockTokenRef = useRef<number>(1);
   const [generationLifecycle, setGenerationLifecycle] = useState<AIGenerationLifecycleState>(
     INITIAL_AI_GENERATION_STATE
   );
@@ -258,36 +266,65 @@ export const InboxView: React.FC = () => {
     }
   };
 
-  // Priority 4: Robust task deduplication against existing workspace tasks & conversation scope
-  const isTaskAlreadyCreated = (taskTitle: string): boolean => {
-    if (createdTaskTitles.has(taskTitle)) return true;
-    if (!activeConv) return false;
-    return tasks.some(
-      (t) =>
-        t.conversationId === activeConv.id &&
-        t.title.trim().toLowerCase() === taskTitle.trim().toLowerCase()
-    );
-  };
+  // Priority 4: Scoped suggested-task identity & synchronous duplicate-request guard
+  const getSuggestedTaskKey = (st: AISuggestedTask): string | null =>
+    buildSuggestedTaskIdentity({
+      isDemoMode,
+      workspaceId: currentWorkspace?.id,
+      conversationId: activeConv?.id,
+      task: st,
+    });
+
+  const isTaskAlreadyCreated = (
+    st: AISuggestedTask,
+    identityKey: string | null = getSuggestedTaskKey(st)
+  ): boolean =>
+    isSuggestedTaskAlreadyCreated({
+      identityKey,
+      conversationId: activeConv?.id,
+      task: st,
+      createdTaskKeys,
+      tasks,
+    });
 
   const handleCreateSuggestedTask = async (st: AISuggestedTask) => {
-    if (!activeConv || isTaskAlreadyCreated(st.title) || creatingTaskTitles.has(st.title)) return;
-    
-    setCreatingTaskTitles((prev) => new Set([...prev, st.title]));
+    if (!activeConv || !aiDraftResult) return;
+    if (
+      !isDraftBoundToContext({
+        draft: aiDraftResult,
+        activeConversationId: activeConv.id,
+        activeWorkspaceId: currentWorkspace?.id,
+        isDemoMode,
+      })
+    ) {
+      return;
+    }
+
+    const targetKey = getSuggestedTaskKey(st);
+    if (!targetKey || isTaskAlreadyCreated(st, targetKey)) return;
+
+    const lockToken = nextTaskLockTokenRef.current++;
+    if (!acquireSuggestedTaskLock(inFlightTaskLocksRef.current, targetKey, lockToken)) {
+      return;
+    }
+
+    const targetConv = activeConv;
+    setCreatingTaskKeys((prev) => new Set([...prev, targetKey]));
     try {
       // Priority 4: Preserve unestablished due date as empty string; do not manufacture arbitrary deadlines
       const newTask = await addTask({
         title: st.title,
-        customerId: activeConv.customerId,
-        customerName: activeConv.customerName,
+        customerId: targetConv.customerId,
+        customerName: targetConv.customerName,
         type: st.type,
         priority: st.priority,
         dueDate: st.dueDate || '',
         status: 'pending',
         assignedUser: 'Alex Morgan',
-        conversationId: activeConv.id
+        conversationId: targetConv.id
       });
       if (newTask) {
-        setCreatedTaskTitles((prev) => new Set([...prev, st.title]));
+        setCreatedTaskKeys((prev) => new Set([...prev, targetKey]));
       }
     } catch (err) {
       console.error('Failed to create suggested task:', err);
@@ -297,11 +334,13 @@ export const InboxView: React.FC = () => {
         type: 'error'
       });
     } finally {
-      setCreatingTaskTitles((prev) => {
-        const next = new Set(prev);
-        next.delete(st.title);
-        return next;
-      });
+      if (releaseSuggestedTaskLock(inFlightTaskLocksRef.current, targetKey, lockToken)) {
+        setCreatingTaskKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(targetKey);
+          return next;
+        });
+      }
     }
   };
 
@@ -493,7 +532,6 @@ export const InboxView: React.FC = () => {
                     if (conv.unread) markConversationRead(conv.id, false);
                     setAiDraftResult(null);
                     setComposerState(EMPTY_COMPOSER_STATE);
-                    setCreatedTaskTitles(new Set());
                     setMobileView('thread');
                   }}
                   className={`p-3.5 transition-colors cursor-pointer relative ${
@@ -863,11 +901,12 @@ export const InboxView: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {aiDraftResult.suggestedTasks.map((st) => {
-                        const isAlreadyCreated = isTaskAlreadyCreated(st.title);
-                        const isCurrentlyCreating = creatingTaskTitles.has(st.title);
+                        const taskKey = getSuggestedTaskKey(st);
+                        const isAlreadyCreated = isTaskAlreadyCreated(st, taskKey);
+                        const isCurrentlyCreating = taskKey !== null && creatingTaskKeys.has(taskKey);
                         return (
                           <div
-                            key={st.title}
+                            key={taskKey ?? `${st.type}:${st.title}`}
                             className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-xs shadow-2xs gap-2"
                           >
                             <div className="min-w-0 flex-1">
