@@ -26,9 +26,13 @@ import type { ConversationStatus } from '../../types';
 import type { AIDraftResponse, AISuggestedTask } from '../../types/ai-brain';
 import { ChannelBadge, IntentBadge, PriorityBadge, CustomerStatusBadge } from '../common/Badge';
 import { Button } from '../common/Button';
+import {
+  isDraftBoundToContext,
+  resolveInboxProductBadges,
+} from './price-badge-helpers';
 
 export const InboxView: React.FC = () => {
-  const { currentWorkspace } = useAuth();
+  const { currentWorkspace, isDemoMode } = useAuth();
   const { 
     conversations, 
     activeConversationId, 
@@ -72,7 +76,8 @@ export const InboxView: React.FC = () => {
 
   // Priority 1 & 8: Mutable refs for current-state verification & request tracking
   const activeConversationRef = useRef(activeConversationId);
-  const currentWorkspaceRef = useRef(currentWorkspace?.id || 'demo-workspace');
+  const currentWorkspaceRef = useRef<string | null>(currentWorkspace?.id ?? null);
+  const isDemoModeRef = useRef(isDemoMode);
   const generationRequestIdRef = useRef<number>(0);
 
   // Synchronize mutable refs via effects to respect React hooks conventions
@@ -81,17 +86,25 @@ export const InboxView: React.FC = () => {
   }, [activeConversationId]);
 
   useEffect(() => {
-    currentWorkspaceRef.current = currentWorkspace?.id || 'demo-workspace';
+    currentWorkspaceRef.current = currentWorkspace?.id ?? null;
+    isDemoModeRef.current = isDemoMode;
     generationRequestIdRef.current += 1;
-  }, [currentWorkspace?.id]);
+  }, [currentWorkspace?.id, isDemoMode]);
 
-  // Derived validation guard: Draft must strictly belong to active conversation and workspace
-  const isDraftValid = Boolean(
-    aiDraftResult &&
-    activeConv &&
-    aiDraftResult.conversationId === activeConv.id &&
-    aiDraftResult.workspaceId === (currentWorkspace?.id || 'demo-workspace')
-  );
+  // Derived validation guard: Draft must strictly belong to active mode, conversation, and workspace
+  const isDraftValid = isDraftBoundToContext({
+    draft: aiDraftResult,
+    activeConversationId: activeConv?.id,
+    activeWorkspaceId: currentWorkspace?.id,
+    isDemoMode,
+  });
+  const groundedProductBadges = resolveInboxProductBadges({
+    draft: aiDraftResult,
+    activeConversationId: activeConv?.id,
+    activeWorkspaceId: currentWorkspace?.id,
+    isDemoMode,
+    products,
+  });
 
   // Audio simulation state
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
@@ -138,9 +151,10 @@ export const InboxView: React.FC = () => {
   };
 
   const handleGenerateSuggestion = async (tone = replyTone) => {
-    if (!activeConv) return;
+    if (!activeConv || !currentWorkspace?.id) return;
     const targetConvId = activeConv.id;
-    const targetWorkspaceId = currentWorkspace?.id || 'demo-workspace';
+    const targetWorkspaceId = currentWorkspace.id;
+    const targetIsDemoMode = isDemoMode;
 
     // Priority 1 & 3: Monotonic request ID prevents older requests from overwriting newer ones
     const currentRequestId = ++generationRequestIdRef.current;
@@ -149,15 +163,16 @@ export const InboxView: React.FC = () => {
     try {
       const draft = await generateAIDraft(targetConvId, tone);
       
-      // Validate current conversation, workspace, and request freshness via mutable refs
+      // Validate current conversation, workspace, mode, and request freshness via mutable refs
       const isLatest = generationRequestIdRef.current === currentRequestId;
       const isCurrentConv = activeConversationRef.current === targetConvId;
       const isCurrentWorkspace = currentWorkspaceRef.current === targetWorkspaceId;
+      const isCurrentMode = isDemoModeRef.current === targetIsDemoMode;
 
-      if (isLatest && isCurrentConv && isCurrentWorkspace && draft) {
+      if (isLatest && isCurrentConv && isCurrentWorkspace && isCurrentMode && draft) {
         setAiDraftResult(draft);
       } else {
-        console.info(`[NEXORA AI] Discarded stale AI draft: reqMatch=${isLatest}, convMatch=${isCurrentConv}, wsMatch=${isCurrentWorkspace}`);
+        console.info(`[NEXORA AI] Discarded stale AI draft: reqMatch=${isLatest}, convMatch=${isCurrentConv}, wsMatch=${isCurrentWorkspace}, modeMatch=${isCurrentMode}`);
       }
     } catch (err) {
       console.error('Error generating AI draft:', err);
@@ -707,39 +722,32 @@ export const InboxView: React.FC = () => {
                 </div>
 
                 {/* Grounding Transparency / Context Sources */}
-                {(aiDraftResult.groundedSources.matchedProductNames.length > 0 ||
+                {(groundedProductBadges.length > 0 ||
                   aiDraftResult.groundedSources.matchedPolicySlugs.length > 0 ||
-                  aiDraftResult.groundedSources.matchedFaqQuestions.length > 0 ||
-                  aiDraftResult.groundedSources.verifiedPricesQuoted.length > 0) && (
+                  aiDraftResult.groundedSources.matchedFaqQuestions.length > 0) && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
                     <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mr-1">
                       Grounded Context:
                     </span>
 
-                    {aiDraftResult.groundedSources.matchedProductNames.map((pName) => {
-                      const catalogProduct = products.find(
-                        (p) => p.name.toLowerCase() === pName.toLowerCase()
-                      );
-                      return (
-                        <span
-                          key={pName}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
-                        >
-                          <Tag className="w-2.5 h-2.5" />
-                          <span>Catalog Product: {pName}</span>
-                          {catalogProduct && (
-                            <span className="text-emerald-800 font-semibold">
-                              (${catalogProduct.price} • {
-                                catalogProduct.availability === 'in_stock' ? 'In stock' :
-                                catalogProduct.availability === 'low_stock' ? 'Low stock' :
-                                catalogProduct.availability === 'preorder' ? 'Preorder' :
-                                'Out of stock'
-                              })
-                            </span>
-                          )}
-                        </span>
-                      );
-                    })}
+                    {groundedProductBadges.map((badge) => (
+                      <span
+                        key={badge.productName}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
+                      >
+                        <Tag className="w-2.5 h-2.5" />
+                        <span>Catalog Product: {badge.productName}</span>
+                        {(badge.formattedPrice || badge.availabilityLabel) && (
+                          <span className="text-emerald-800 font-semibold">
+                            (
+                            {badge.formattedPrice && badge.availabilityLabel
+                              ? `${badge.formattedPrice} • ${badge.availabilityLabel}`
+                              : badge.formattedPrice || badge.availabilityLabel}
+                            )
+                          </span>
+                        )}
+                      </span>
+                    ))}
 
                     {aiDraftResult.groundedSources.matchedPolicySlugs.map((slug) => {
                       const catalogPolicy = policies.find((p) => p.slug === slug);

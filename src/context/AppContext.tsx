@@ -788,8 +788,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       aiInstructions
     };
 
+    const activeWorkspaceId = currentWorkspace?.id || (isDemoMode ? 'demo-workspace-001' : '');
+    if (!activeWorkspaceId) return null;
+
     const draftRequest: AIDraftRequest = {
-      workspaceId: currentWorkspace?.id || 'demo-workspace',
+      workspaceId: activeWorkspaceId,
       conversationId: conv.id,
       customerId: cust?.id || conv.customerId,
       customerName: cust?.name || conv.customerName,
