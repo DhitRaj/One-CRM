@@ -39,6 +39,14 @@ import {
   validateComposerSend,
   type BoundComposerState,
 } from './composer-context-helpers';
+import {
+  INITIAL_AI_GENERATION_STATE,
+  finishGeneration,
+  invalidateGeneration,
+  shouldApplyGenerationResult,
+  startGeneration,
+  type AIGenerationLifecycleState,
+} from './ai-generation-lifecycle';
 
 export const InboxView: React.FC = () => {
   const { currentWorkspace, isDemoMode } = useAuth();
@@ -75,7 +83,10 @@ export const InboxView: React.FC = () => {
   const [aiDraftResult, setAiDraftResult] = useState<AIDraftResponse | null>(null);
   const [createdTaskTitles, setCreatedTaskTitles] = useState<Set<string>>(new Set());
   const [creatingTaskTitles, setCreatingTaskTitles] = useState<Set<string>>(new Set());
-  const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
+  const [generationLifecycle, setGenerationLifecycle] = useState<AIGenerationLifecycleState>(
+    INITIAL_AI_GENERATION_STATE
+  );
+  const isSuggesting = generationLifecycle.activeRequestId !== null;
   const [isSending, setIsSending] = useState<boolean>(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
 
@@ -91,7 +102,7 @@ export const InboxView: React.FC = () => {
   const activeConversationRef = useRef(activeConversationId);
   const currentWorkspaceRef = useRef<string | null>(currentWorkspace?.id ?? null);
   const isDemoModeRef = useRef(isDemoMode);
-  const generationRequestIdRef = useRef<number>(0);
+  const generationLifecycleRef = useRef<AIGenerationLifecycleState>(INITIAL_AI_GENERATION_STATE);
 
   // Synchronize mutable refs via effects to respect React hooks conventions
   useEffect(() => {
@@ -100,12 +111,21 @@ export const InboxView: React.FC = () => {
 
   useEffect(() => {
     setComposerState((prev) => reconcileComposerOnConversationChange(prev, activeConv?.id));
+    setGenerationLifecycle((prev) => {
+      const next = invalidateGeneration(prev);
+      generationLifecycleRef.current = next;
+      return next;
+    });
   }, [activeConv?.id]);
 
   useEffect(() => {
     currentWorkspaceRef.current = currentWorkspace?.id ?? null;
     isDemoModeRef.current = isDemoMode;
-    generationRequestIdRef.current += 1;
+    setGenerationLifecycle((prev) => {
+      const next = invalidateGeneration(prev);
+      generationLifecycleRef.current = next;
+      return next;
+    });
   }, [currentWorkspace?.id, isDemoMode]);
 
   // Derived validation guard: Draft must strictly belong to active mode, conversation, and workspace
@@ -191,27 +211,38 @@ export const InboxView: React.FC = () => {
     const targetWorkspaceId = currentWorkspace.id;
     const targetIsDemoMode = isDemoMode;
 
-    // Priority 1 & 3: Monotonic request ID prevents older requests from overwriting newer ones
-    const currentRequestId = ++generationRequestIdRef.current;
-    setIsSuggesting(true);
+    // Priority 1 & 3: Monotonic request ownership prevents stale results or cross-request unlocking
+    const { nextState, requestId: currentRequestId } = startGeneration(
+      generationLifecycleRef.current
+    );
+    generationLifecycleRef.current = nextState;
+    setGenerationLifecycle(nextState);
 
     try {
       const draft = await generateAIDraft(targetConvId, tone);
-      
-      // Validate current conversation, workspace, mode, and request freshness via mutable refs
-      const isLatest = generationRequestIdRef.current === currentRequestId;
-      const isCurrentConv = activeConversationRef.current === targetConvId;
-      const isCurrentWorkspace = currentWorkspaceRef.current === targetWorkspaceId;
-      const isCurrentMode = isDemoModeRef.current === targetIsDemoMode;
 
-      if (isLatest && isCurrentConv && isCurrentWorkspace && isCurrentMode && draft) {
+      const canApply = shouldApplyGenerationResult({
+        state: generationLifecycleRef.current,
+        requestId: currentRequestId,
+        targetConversationId: targetConvId,
+        targetWorkspaceId,
+        targetIsDemoMode,
+        currentConversationId: activeConversationRef.current,
+        currentWorkspaceId: currentWorkspaceRef.current,
+        currentIsDemoMode: isDemoModeRef.current,
+        draft,
+      });
+
+      if (canApply && draft) {
         setAiDraftResult(draft);
       } else {
-        console.info(`[NEXORA AI] Discarded stale AI draft: reqMatch=${isLatest}, convMatch=${isCurrentConv}, wsMatch=${isCurrentWorkspace}, modeMatch=${isCurrentMode}`);
+        console.info(
+          `[NEXORA AI] Discarded stale AI draft: activeReq=${generationLifecycleRef.current.activeRequestId}, reqId=${currentRequestId}`
+        );
       }
     } catch (err) {
       console.error('Error generating AI draft:', err);
-      if (generationRequestIdRef.current === currentRequestId) {
+      if (generationLifecycleRef.current.activeRequestId === currentRequestId) {
         addToast({
           title: 'Draft Generation Failed',
           description: 'Could not generate draft for this conversation.',
@@ -219,9 +250,11 @@ export const InboxView: React.FC = () => {
         });
       }
     } finally {
-      if (generationRequestIdRef.current === currentRequestId) {
-        setIsSuggesting(false);
-      }
+      setGenerationLifecycle((prev) => {
+        const next = finishGeneration(prev, currentRequestId);
+        generationLifecycleRef.current = next;
+        return next;
+      });
     }
   };
 
@@ -451,13 +484,16 @@ export const InboxView: React.FC = () => {
                 <div
                   key={conv.id}
                   onClick={() => {
-                    generationRequestIdRef.current += 1;
+                    setGenerationLifecycle((prev) => {
+                      const next = invalidateGeneration(prev);
+                      generationLifecycleRef.current = next;
+                      return next;
+                    });
                     setActiveConversationId(conv.id);
                     if (conv.unread) markConversationRead(conv.id, false);
                     setAiDraftResult(null);
                     setComposerState(EMPTY_COMPOSER_STATE);
                     setCreatedTaskTitles(new Set());
-                    setIsSuggesting(false);
                     setMobileView('thread');
                   }}
                   className={`p-3.5 transition-colors cursor-pointer relative ${
