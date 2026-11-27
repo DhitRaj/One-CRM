@@ -3,6 +3,10 @@ import type { User, Session } from '@supabase/supabase-js';
 import { authService } from '../services/auth.service';
 import { workspaceService, type WorkspaceRecord } from '../services/workspace.service';
 import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  resolveAuthenticatedWorkspaces,
+  type AuthenticatedWorkspaceStatus
+} from './persistence-helpers';
 
 interface AuthContextType {
   user: User | null;
@@ -13,6 +17,9 @@ interface AuthContextType {
   loading: boolean;
   isConfigured: boolean;
   isDemoMode: boolean;
+  workspaceStatus: AuthenticatedWorkspaceStatus;
+  workspaceError: string | null;
+  retryLoadWorkspaces: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string, fullName: string, workspaceName?: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -34,30 +41,42 @@ const DEMO_WORKSPACE: WorkspaceRecord = {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([DEMO_WORKSPACE]);
-  const [currentWorkspace, setCurrentWorkspace] = useState<WorkspaceRecord | null>(DEMO_WORKSPACE);
+  const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>(() =>
+    isSupabaseConfigured() ? [] : [DEMO_WORKSPACE]
+  );
+  const [currentWorkspace, setCurrentWorkspace] = useState<WorkspaceRecord | null>(() =>
+    isSupabaseConfigured() ? null : DEMO_WORKSPACE
+  );
   const [loading, setLoading] = useState(() => isSupabaseConfigured());
   const [isDemoMode, setIsDemoMode] = useState(() => !isSupabaseConfigured());
+  const [workspaceStatus, setWorkspaceStatus] = useState<AuthenticatedWorkspaceStatus>(() =>
+    isSupabaseConfigured() ? 'loading' : 'demo'
+  );
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const currentWorkspaceIdRef = React.useRef<string | null>(currentWorkspace?.id ?? null);
+
+  useEffect(() => {
+    currentWorkspaceIdRef.current = currentWorkspace?.id ?? null;
+  }, [currentWorkspace?.id]);
 
   const loadWorkspacesForUser = useCallback(async () => {
     if (!isSupabaseConfigured()) {
       setWorkspaces([DEMO_WORKSPACE]);
       setCurrentWorkspace(DEMO_WORKSPACE);
+      setWorkspaceStatus('demo');
+      setWorkspaceError(null);
       return;
     }
 
-    const { data: userWorkspaces, error } = await workspaceService.getUserWorkspaces();
-    if (!error && userWorkspaces.length > 0) {
-      setWorkspaces(userWorkspaces);
-      setCurrentWorkspace((prev) => {
-        if (prev && userWorkspaces.some(w => w.id === prev.id)) return prev;
-        return userWorkspaces[0];
-      });
-    } else {
-      // User has no workspaces yet or error, fallback to initial
-      setWorkspaces([DEMO_WORKSPACE]);
-      setCurrentWorkspace(DEMO_WORKSPACE);
-    }
+    setWorkspaceStatus('loading');
+    setWorkspaceError(null);
+    const result = await workspaceService.getUserWorkspaces();
+    const resolved = resolveAuthenticatedWorkspaces(result, currentWorkspaceIdRef.current);
+
+    setWorkspaces(resolved.workspaces);
+    setCurrentWorkspace(resolved.currentWorkspace);
+    setWorkspaceStatus(resolved.status);
+    setWorkspaceError(resolved.errorMessage);
   }, []);
 
   useEffect(() => {
@@ -86,7 +105,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsDemoMode(false);
         await loadWorkspacesForUser();
       } else {
-        // Logged out
+        // Logged out: clear authenticated workspaces (never leave stale workspace selection)
+        setWorkspaces([]);
+        setCurrentWorkspace(null);
+        setWorkspaceStatus('empty');
+        setWorkspaceError(null);
         setIsDemoMode(!isSupabaseConfigured());
       }
     });
@@ -130,6 +153,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsDemoMode(true);
     setWorkspaces([DEMO_WORKSPACE]);
     setCurrentWorkspace(DEMO_WORKSPACE);
+    setWorkspaceStatus('demo');
+    setWorkspaceError(null);
     setLoading(false);
   };
 
@@ -145,6 +170,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!result.error && result.data) {
       setWorkspaces((prev) => [...prev, result.data!]);
       setCurrentWorkspace(result.data);
+      setWorkspaceStatus('ready');
+      setWorkspaceError(null);
     }
     return result;
   };
@@ -153,7 +180,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsDemoMode(true);
     setUser(null);
     setSession(null);
+    setWorkspaces([DEMO_WORKSPACE]);
     setCurrentWorkspace(DEMO_WORKSPACE);
+    setWorkspaceStatus('demo');
+    setWorkspaceError(null);
+  };
+
+  const retryLoadWorkspaces = async () => {
+    if (!isSupabaseConfigured() || isDemoMode || !user) return;
+    await loadWorkspacesForUser();
   };
 
   return (
@@ -163,10 +198,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         workspaces,
         currentWorkspace,
-        role: currentWorkspace?.role || 'owner',
+        role: currentWorkspace?.role || (isDemoMode ? 'owner' : 'viewer'),
         loading,
         isConfigured: isSupabaseConfigured(),
         isDemoMode,
+        workspaceStatus,
+        workspaceError,
+        retryLoadWorkspaces,
         signIn,
         signUp,
         signOut,

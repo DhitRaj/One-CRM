@@ -46,14 +46,24 @@ import {
   appendOptimisticMessage,
   applyTaskPatch,
   beginTaskFieldMutations,
+  beginWorkspaceHydrationRequest,
+  createWorkspaceHydrationState,
+  invalidateWorkspaceHydration,
+  isWorkspaceHydrationAuthorized,
+  persistDemoEntries,
   reconcileCreatedTask,
   reconcilePersistedMessage,
+  resolveRemoteCollection,
+  resolveRemoteSingleton,
   restoreDeletedTask,
   rollbackCreatedTask,
   rollbackFailedMessage,
   runWithLivePersistence,
   settleTaskFieldMutations,
-  type TaskFieldLedger
+  unwrapSettledResult,
+  type DataOriginMode,
+  type TaskFieldLedger,
+  type WorkspaceHydrationState
 } from './persistence-helpers';
 
 export interface Toast {
@@ -200,57 +210,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isBackendSyncing, setIsBackendSyncing] = useState(false);
 
-  // Load from localStorage safely as baseline/offline state
+  // Load from localStorage safely ONLY in Demo Mode; Authenticated Mode starts clean (empty collections)
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
-    safeLoad('nexora_business_profile', initialBusinessProfile)
+    isDemoMode ? safeLoad('nexora_business_profile', initialBusinessProfile) : initialBusinessProfile
   );
 
   const [customers, setCustomers] = useState<Customer[]>(() =>
-    safeLoad('nexora_customers', initialCustomers)
+    isDemoMode ? safeLoad('nexora_customers', initialCustomers) : []
   );
 
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
 
   const [conversations, setConversations] = useState<Conversation[]>(() =>
-    safeLoad('nexora_conversations', initialConversations)
+    isDemoMode ? safeLoad('nexora_conversations', initialConversations) : []
   );
 
-  const [activeConversationId, setActiveConversationId] = useState<string>('conv-1');
+  const [activeConversationId, setActiveConversationId] = useState<string>(() =>
+    isDemoMode ? 'conv-1' : ''
+  );
 
   const [tasks, setTasks] = useState<Task[]>(() =>
-    safeLoad('nexora_tasks', initialTasks)
+    isDemoMode ? safeLoad('nexora_tasks', initialTasks) : []
   );
 
   const [products, setProducts] = useState<Product[]>(() =>
-    safeLoad('nexora_products', initialProducts)
+    isDemoMode ? safeLoad('nexora_products', initialProducts) : []
   );
 
   const [faqs, setFaqs] = useState<FAQ[]>(() =>
-    safeLoad('nexora_faqs', initialFAQs)
+    isDemoMode ? safeLoad('nexora_faqs', initialFAQs) : []
   );
 
   const [policies, setPolicies] = useState<Policy[]>(() =>
-    safeLoad('nexora_policies', initialPolicies)
+    isDemoMode ? safeLoad('nexora_policies', initialPolicies) : []
   );
 
   const [documents, setDocuments] = useState<DocumentItem[]>(() =>
-    safeLoad('nexora_documents', initialDocuments)
+    isDemoMode ? safeLoad('nexora_documents', initialDocuments) : []
   );
 
   const [aiInstructions, setAiInstructions] = useState<AIInstructionConfig>(() =>
-    safeLoad('nexora_ai_instructions', initialAIInstructions)
+    isDemoMode ? safeLoad('nexora_ai_instructions', initialAIInstructions) : initialAIInstructions
   );
 
   const [automations, setAutomations] = useState<AutomationRule[]>(() =>
-    safeLoad('nexora_automations', initialAutomations)
+    isDemoMode ? safeLoad('nexora_automations', initialAutomations) : initialAutomations
   );
 
   const [activities, setActivities] = useState<ActivityItem[]>(() =>
-    safeLoad('nexora_activities', initialActivities)
+    isDemoMode ? safeLoad('nexora_activities', initialActivities) : initialActivities
   );
 
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    safeLoad('nexora_notifications', initialNotifications)
+    isDemoMode ? safeLoad('nexora_notifications', initialNotifications) : initialNotifications
   );
 
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -261,47 +273,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
   const taskFieldLedgerRef = React.useRef<TaskFieldLedger>(new Map());
   const inFlightDeletePatchesRef = React.useRef<Map<string, Partial<Task>>>(new Map());
+  const dataOriginModeRef = React.useRef<DataOriginMode>(isDemoMode ? 'demo' : 'authenticated');
+  const prevIsDemoModeRef = React.useRef<boolean>(isDemoMode);
+  const hydrationGuardRef = React.useRef<WorkspaceHydrationState>(
+    createWorkspaceHydrationState(
+      currentWorkspace?.id ?? null,
+      Boolean(!isDemoMode && isConfigured && user)
+    )
+  );
 
-  // Sync state to localStorage safely for offline resilience
+  // Mode-transition guard: reset state on Auth <-> Demo transitions BEFORE demo persistence can run
   useEffect(() => {
-    safeSave('nexora_business_profile', businessProfile);
-  }, [businessProfile]);
+    const prevIsDemo = prevIsDemoModeRef.current;
+    if (prevIsDemo === isDemoMode) return;
 
-  useEffect(() => {
-    safeSave('nexora_customers', customers);
-  }, [customers]);
+    if (isDemoMode) {
+      // Auth -> Demo: keep dataOriginMode='authenticated' until microtask restores clean demo state
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setBusinessProfile(safeLoad('nexora_business_profile', initialBusinessProfile));
+        setCustomers(safeLoad('nexora_customers', initialCustomers));
+        setSelectedCustomerId(null);
+        setConversations(safeLoad('nexora_conversations', initialConversations));
+        setActiveConversationId('conv-1');
+        setTasks(safeLoad('nexora_tasks', initialTasks));
+        setProducts(safeLoad('nexora_products', initialProducts));
+        setFaqs(safeLoad('nexora_faqs', initialFAQs));
+        setPolicies(safeLoad('nexora_policies', initialPolicies));
+        setDocuments(safeLoad('nexora_documents', initialDocuments));
+        setAiInstructions(safeLoad('nexora_ai_instructions', initialAIInstructions));
+        setAutomations(safeLoad('nexora_automations', initialAutomations));
+        setActivities(safeLoad('nexora_activities', initialActivities));
+        setNotifications(safeLoad('nexora_notifications', initialNotifications));
+        taskFieldLedgerRef.current.clear();
+        inFlightDeletePatchesRef.current.clear();
+        dataOriginModeRef.current = 'demo';
+        prevIsDemoModeRef.current = true;
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
-  useEffect(() => {
-    safeSave('nexora_conversations', conversations);
-  }, [conversations]);
+    // Demo -> Auth: immediately mark origin as 'authenticated' so demo localStorage is never overwritten
+    dataOriginModeRef.current = 'authenticated';
+    prevIsDemoModeRef.current = false;
+    return undefined;
+  }, [isDemoMode]);
 
+  // Sync state to localStorage strictly in steady-state Demo Mode (never in Authenticated Mode or during Auth -> Demo transition)
   useEffect(() => {
-    safeSave('nexora_tasks', tasks);
-  }, [tasks]);
-
-  useEffect(() => {
-    safeSave('nexora_products', products);
-  }, [products]);
-
-  useEffect(() => {
-    safeSave('nexora_faqs', faqs);
-  }, [faqs]);
-
-  useEffect(() => {
-    safeSave('nexora_policies', policies);
-  }, [policies]);
-
-  useEffect(() => {
-    safeSave('nexora_documents', documents);
-  }, [documents]);
-
-  useEffect(() => {
-    safeSave('nexora_ai_instructions', aiInstructions);
-  }, [aiInstructions]);
-
-  useEffect(() => {
-    safeSave('nexora_automations', automations);
-  }, [automations]);
+    const isTransitioningToDemo = !prevIsDemoModeRef.current && isDemoMode;
+    persistDemoEntries(
+      {
+        isDemoMode,
+        previousIsDemoMode: prevIsDemoModeRef.current,
+        isTransitioningToDemo,
+        dataOriginMode: dataOriginModeRef.current
+      },
+      [
+        ['nexora_business_profile', businessProfile],
+        ['nexora_customers', customers],
+        ['nexora_conversations', conversations],
+        ['nexora_tasks', tasks],
+        ['nexora_products', products],
+        ['nexora_faqs', faqs],
+        ['nexora_policies', policies],
+        ['nexora_documents', documents],
+        ['nexora_ai_instructions', aiInstructions],
+        ['nexora_automations', automations]
+      ],
+      safeSave
+    );
+  }, [
+    isDemoMode,
+    businessProfile,
+    customers,
+    conversations,
+    tasks,
+    products,
+    faqs,
+    policies,
+    documents,
+    aiInstructions,
+    automations
+  ]);
 
   // Toast Helper
   const addToast = (toast: Omit<Toast, 'id'>) => {
@@ -316,23 +373,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const clearAuthenticatedWorkspaceState = useCallback(() => {
+    setCustomers([]);
+    setSelectedCustomerId(null);
+    setConversations([]);
+    setActiveConversationId('');
+    setTasks([]);
+    setProducts([]);
+    setFaqs([]);
+    setPolicies([]);
+    setDocuments([]);
+    setAiInstructions(initialAIInstructions);
+    setBusinessProfile(initialBusinessProfile);
+    taskFieldLedgerRef.current.clear();
+    inFlightDeletePatchesRef.current.clear();
+  }, []);
+
   // Remote Supabase Data Hydration when authenticated
   const loadRemoteDataForWorkspace = useCallback(async (wsId: string) => {
-    if (!isConfigured || isDemoMode || !user) return;
+    const isAuthActive = Boolean(isConfigured && !isDemoMode && user);
+    const requestId = beginWorkspaceHydrationRequest(hydrationGuardRef.current, wsId, isAuthActive);
+    if (requestId === null) return;
+
+    const isAuthorized = () =>
+      isWorkspaceHydrationAuthorized(hydrationGuardRef.current, {
+        requestId,
+        workspaceId: wsId
+      });
 
     setIsBackendSyncing(true);
     try {
-      const [
-        custRes,
-        convRes,
-        taskRes,
-        prodRes,
-        faqRes,
-        polRes,
-        docRes,
-        aiRes,
-        profRes
-      ] = await Promise.all([
+      const settled = await Promise.allSettled([
         customerService.getCustomers(wsId),
         conversationService.getConversations(wsId),
         taskService.getTasks(wsId),
@@ -344,39 +415,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         workspaceService.getBusinessSettings(wsId)
       ]);
 
-      if (custRes.data && custRes.data.length > 0) setCustomers(custRes.data);
-      if (convRes.data && convRes.data.length > 0) {
-        setConversations(convRes.data);
-        setActiveConversationId(convRes.data[0].id);
-      }
-      if (taskRes.data && taskRes.data.length > 0) setTasks(taskRes.data);
-      if (prodRes.data && prodRes.data.length > 0) setProducts(prodRes.data);
-      if (faqRes.data && faqRes.data.length > 0) setFaqs(faqRes.data);
-      if (polRes.data && polRes.data.length > 0) setPolicies(polRes.data);
-      if (docRes.data && docRes.data.length > 0) setDocuments(docRes.data);
-      if (aiRes.data) setAiInstructions(aiRes.data);
-      if (profRes.data) setBusinessProfile(profRes.data);
+      // Race protection: reject stale/invalidated responses before any state mutation or toast
+      if (!isAuthorized()) return;
 
+      const custRes = resolveRemoteCollection(unwrapSettledResult(settled[0]));
+      const convRes = resolveRemoteCollection(unwrapSettledResult(settled[1]));
+      const taskRes = resolveRemoteCollection(unwrapSettledResult(settled[2]));
+      const prodRes = resolveRemoteCollection(unwrapSettledResult(settled[3]));
+      const faqRes = resolveRemoteCollection(unwrapSettledResult(settled[4]));
+      const polRes = resolveRemoteCollection(unwrapSettledResult(settled[5]));
+      const docRes = resolveRemoteCollection(unwrapSettledResult(settled[6]));
+      const aiRes = resolveRemoteSingleton(unwrapSettledResult(settled[7]));
+      const profRes = resolveRemoteSingleton(unwrapSettledResult(settled[8]));
+
+      if (!isAuthorized()) return;
+
+      if (custRes.ok && custRes.data !== null) setCustomers(custRes.data);
+      if (convRes.ok && convRes.data !== null) {
+        setConversations(convRes.data);
+        setActiveConversationId(convRes.data[0]?.id || '');
+      }
+      if (taskRes.ok && taskRes.data !== null) setTasks(taskRes.data);
+      if (prodRes.ok && prodRes.data !== null) setProducts(prodRes.data);
+      if (faqRes.ok && faqRes.data !== null) setFaqs(faqRes.data);
+      if (polRes.ok && polRes.data !== null) setPolicies(polRes.data);
+      if (docRes.ok && docRes.data !== null) setDocuments(docRes.data);
+      if (aiRes.ok && aiRes.data) setAiInstructions(aiRes.data);
+      if (profRes.ok && profRes.data) setBusinessProfile(profRes.data);
+
+      const hasFailure =
+        !custRes.ok || !convRes.ok || !taskRes.ok ||
+        !prodRes.ok || !faqRes.ok || !polRes.ok ||
+        !docRes.ok || !aiRes.ok || !profRes.ok;
+
+      if (hasFailure && isAuthorized()) {
+        addToast({
+          title: 'Workspace Sync Incomplete',
+          description: 'Some workspace records could not be loaded. Please try refreshing.',
+          type: 'error'
+        });
+      }
     } catch (err) {
-      console.warn('[NEXORA Backend Sync] Error hydratng workspace records:', err);
+      if (!isAuthorized()) return;
+      console.warn('[NEXORA Backend Sync] Error hydrating workspace records:', err);
+      addToast({
+        title: 'Workspace Sync Failed',
+        description: 'Could not load workspace records from backend.',
+        type: 'error'
+      });
     } finally {
-      setIsBackendSyncing(false);
+      if (isAuthorized()) {
+        setIsBackendSyncing(false);
+      }
     }
   }, [isConfigured, isDemoMode, user]);
 
   useEffect(() => {
+    const isAuthActive = Boolean(currentWorkspace?.id && !isDemoMode && isConfigured && user);
+    invalidateWorkspaceHydration(
+      hydrationGuardRef.current,
+      isAuthActive ? currentWorkspace!.id : null,
+      isAuthActive
+    );
+
     let isCancelled = false;
-    if (currentWorkspace?.id && !isDemoMode && isConfigured) {
+    if (isAuthActive && currentWorkspace?.id) {
+      const targetWsId = currentWorkspace.id;
       queueMicrotask(async () => {
         if (!isCancelled) {
-          await loadRemoteDataForWorkspace(currentWorkspace.id);
+          clearAuthenticatedWorkspaceState();
+          await loadRemoteDataForWorkspace(targetWsId);
+        }
+      });
+    } else {
+      queueMicrotask(() => {
+        if (!isCancelled) {
+          setIsBackendSyncing(false);
         }
       });
     }
     return () => {
       isCancelled = true;
     };
-  }, [currentWorkspace?.id, isDemoMode, isConfigured, loadRemoteDataForWorkspace]);
+  }, [currentWorkspace?.id, isDemoMode, isConfigured, user, clearAuthenticatedWorkspaceState, loadRemoteDataForWorkspace]);
 
   // Safe manual import of local records to active Supabase workspace
   const importLocalDataToWorkspace = async () => {
@@ -568,11 +689,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetConv = conversations.find((c) => c.id === conversationId);
     const previousConvMeta = targetConv
       ? {
-          status: targetConv.status,
-          unread: targetConv.unread,
-          lastMessageText: targetConv.lastMessageText,
-          lastMessageTimestamp: targetConv.lastMessageTimestamp
-        }
+        status: targetConv.status,
+        unread: targetConv.unread,
+        lastMessageText: targetConv.lastMessageText,
+        lastMessageTimestamp: targetConv.lastMessageTimestamp
+      }
       : undefined;
 
     const tempId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -622,6 +743,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: sender === 'human' ? 'Message Sent' : 'Message Received',
         description: trimmedText.slice(0, 70) + (trimmedText.length > 70 ? '...' : ''),
         timestamp: 'Just now'
+
       },
       ...prev
     ]);
