@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Conversation } from '../../../types';
 import type { AIDraftResponse } from '../../../types/ai-brain';
+import { resolveActiveConversation } from '../active-conversation-helpers';
 import {
   INITIAL_AI_GENERATION_STATE,
   finishGeneration,
@@ -192,6 +194,74 @@ describe('Inbox AI generation lifecycle helpers', () => {
         currentWorkspaceId: 'ws-1',
         currentIsDemoMode: false,
         draft: makeDraft({ workspaceId: 'demo-workspace-001' }),
+      })
+    ).toBe(false);
+  });
+
+  it('9. accepts fallback-resolved conversation draft when resolved identity stays current and rejects on switch', () => {
+    const convs: Conversation[] = [
+      {
+        id: 'conv-fallback',
+        customerId: 'cust-1',
+        customerName: 'Fallback Client',
+        customerAvatar: '',
+        channel: 'web',
+        status: 'open',
+        intent: 'medium',
+        priority: 'medium',
+        unread: false,
+        lastMessageText: 'Hi',
+        lastMessageTimestamp: 'Now',
+        messages: [],
+      },
+      {
+        id: 'conv-other',
+        customerId: 'cust-2',
+        customerName: 'Other Client',
+        customerAvatar: '',
+        channel: 'web',
+        status: 'open',
+        intent: 'medium',
+        priority: 'medium',
+        unread: false,
+        lastMessageText: 'Hey',
+        lastMessageTimestamp: 'Now',
+        messages: [],
+      },
+    ];
+
+    // Raw activeConversationId is empty/stale -> resolves to conv-fallback
+    const { resolvedConversationId } = resolveActiveConversation(convs, '');
+    expect(resolvedConversationId).toBe('conv-fallback');
+
+    const { nextState: started, requestId } = startGeneration(INITIAL_AI_GENERATION_STATE);
+    expect(
+      shouldApplyGenerationResult({
+        state: started,
+        requestId,
+        targetConversationId: resolvedConversationId,
+        targetWorkspaceId: 'ws-1',
+        targetIsDemoMode: false,
+        currentConversationId: resolvedConversationId,
+        currentWorkspaceId: 'ws-1',
+        currentIsDemoMode: false,
+        draft: makeDraft({ conversationId: 'conv-fallback' }),
+      })
+    ).toBe(true);
+
+    // Switching to conv-other invalidates and rejects stale fallback draft
+    const invalidated = invalidateGeneration(started);
+    expect(
+      shouldApplyGenerationResult({
+        state: invalidated,
+        requestId,
+        targetConversationId: resolvedConversationId,
+        targetWorkspaceId: 'ws-1',
+        targetIsDemoMode: false,
+        currentConversationId: 'conv-other',
+        currentWorkspaceId: 'ws-1',
+        currentIsDemoMode: false,
+        draft: makeDraft({ conversationId: 'conv-fallback' }),
       })
     ).toBe(false);
   });

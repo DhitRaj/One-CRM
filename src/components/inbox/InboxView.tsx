@@ -53,6 +53,7 @@ import {
   isSuggestedTaskAlreadyCreated,
   releaseSuggestedTaskLock,
 } from './suggested-task-helpers';
+import { resolveActiveConversation } from './active-conversation-helpers';
 
 export const InboxView: React.FC = () => {
   const { currentWorkspace, isDemoMode } = useAuth();
@@ -98,33 +99,35 @@ export const InboxView: React.FC = () => {
   const [isSending, setIsSending] = useState<boolean>(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
 
-  // Active conversation object
-  const activeConv = conversations.find((c) => c.id === activeConversationId) || conversations[0];
+  // Active conversation object (single resolved source of truth)
+  const { activeConv, resolvedConversationId } = resolveActiveConversation(
+    conversations,
+    activeConversationId
+  );
   const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
   const replyText =
-    activeConv?.id && composerState.conversationId === activeConv.id
+    resolvedConversationId && composerState.conversationId === resolvedConversationId
       ? composerState.text
       : '';
 
   // Priority 1 & 8: Mutable refs for current-state verification & request tracking
-  const activeConversationRef = useRef(activeConversationId);
+  const activeConversationRef = useRef<string>(resolvedConversationId);
   const currentWorkspaceRef = useRef<string | null>(currentWorkspace?.id ?? null);
   const isDemoModeRef = useRef(isDemoMode);
   const generationLifecycleRef = useRef<AIGenerationLifecycleState>(INITIAL_AI_GENERATION_STATE);
 
   // Synchronize mutable refs via effects to respect React hooks conventions
   useEffect(() => {
-    activeConversationRef.current = activeConversationId;
-  }, [activeConversationId]);
-
-  useEffect(() => {
-    setComposerState((prev) => reconcileComposerOnConversationChange(prev, activeConv?.id));
+    activeConversationRef.current = resolvedConversationId;
+    setComposerState((prev) =>
+      reconcileComposerOnConversationChange(prev, resolvedConversationId || undefined)
+    );
     setGenerationLifecycle((prev) => {
       const next = invalidateGeneration(prev);
       generationLifecycleRef.current = next;
       return next;
     });
-  }, [activeConv?.id]);
+  }, [resolvedConversationId]);
 
   useEffect(() => {
     currentWorkspaceRef.current = currentWorkspace?.id ?? null;
@@ -523,6 +526,7 @@ export const InboxView: React.FC = () => {
                 <div
                   key={conv.id}
                   onClick={() => {
+                    activeConversationRef.current = conv.id;
                     setGenerationLifecycle((prev) => {
                       const next = invalidateGeneration(prev);
                       generationLifecycleRef.current = next;
