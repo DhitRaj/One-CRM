@@ -30,6 +30,15 @@ import {
   isDraftBoundToContext,
   resolveInboxProductBadges,
 } from './price-badge-helpers';
+import {
+  EMPTY_COMPOSER_STATE,
+  bindInsertedDraftToComposer,
+  clearComposerAfterSendIfMatching,
+  createBoundComposerState,
+  reconcileComposerOnConversationChange,
+  validateComposerSend,
+  type BoundComposerState,
+} from './composer-context-helpers';
 
 export const InboxView: React.FC = () => {
   const { currentWorkspace, isDemoMode } = useAuth();
@@ -60,8 +69,8 @@ export const InboxView: React.FC = () => {
   // Mobile navigation state
   const [mobileView, setMobileView] = useState<'list' | 'thread'>('list');
 
-  // Composer state
-  const [replyText, setReplyText] = useState('');
+  // Composer state (explicitly bound to its originating conversationId)
+  const [composerState, setComposerState] = useState<BoundComposerState>(EMPTY_COMPOSER_STATE);
   const [replyTone, setReplyTone] = useState<'professional' | 'friendly' | 'concise'>('professional');
   const [aiDraftResult, setAiDraftResult] = useState<AIDraftResponse | null>(null);
   const [createdTaskTitles, setCreatedTaskTitles] = useState<Set<string>>(new Set());
@@ -73,6 +82,10 @@ export const InboxView: React.FC = () => {
   // Active conversation object
   const activeConv = conversations.find((c) => c.id === activeConversationId) || conversations[0];
   const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
+  const replyText =
+    activeConv?.id && composerState.conversationId === activeConv.id
+      ? composerState.text
+      : '';
 
   // Priority 1 & 8: Mutable refs for current-state verification & request tracking
   const activeConversationRef = useRef(activeConversationId);
@@ -84,6 +97,10 @@ export const InboxView: React.FC = () => {
   useEffect(() => {
     activeConversationRef.current = activeConversationId;
   }, [activeConversationId]);
+
+  useEffect(() => {
+    setComposerState((prev) => reconcileComposerOnConversationChange(prev, activeConv?.id));
+  }, [activeConv?.id]);
 
   useEffect(() => {
     currentWorkspaceRef.current = currentWorkspace?.id ?? null;
@@ -137,13 +154,31 @@ export const InboxView: React.FC = () => {
   });
 
   const handleSend = async () => {
-    if (!replyText.trim() || !activeConv || isSending) return;
+    if (!activeConv || isSending) return;
+    const validation = validateComposerSend(composerState, activeConv.id);
+    if ('reason' in validation) {
+      if (validation.reason === 'conversation_mismatch' || validation.reason === 'unbound_composer') {
+        setComposerState(EMPTY_COMPOSER_STATE);
+        addToast({
+          title: 'Composer Context Mismatch',
+          description: 'Refused to send: message draft was not bound to the active conversation.',
+          type: 'error',
+        });
+      }
+      return;
+    }
+
+    const { targetConversationId, text } = validation;
     setIsSending(true);
     try {
-      const sent = await sendMessage(activeConv.id, replyText, 'human');
+      const sent = await sendMessage(targetConversationId, text, 'human');
       if (sent) {
-        setReplyText('');
-        setAiDraftResult(null);
+        setComposerState((prev) =>
+          clearComposerAfterSendIfMatching(prev, targetConversationId, text)
+        );
+        setAiDraftResult((prev) =>
+          prev && prev.conversationId === targetConversationId ? null : prev
+        );
       }
     } finally {
       setIsSending(false);
@@ -240,8 +275,15 @@ export const InboxView: React.FC = () => {
   // Priority 1: Validate draft ownership before inserting into composer
   const handleInsertDraft = () => {
     if (!aiDraftResult || !activeConv) return;
-    
-    if (!isDraftValid || aiDraftResult.conversationId !== activeConv.id) {
+
+    const insertion = bindInsertedDraftToComposer({
+      draft: aiDraftResult,
+      activeConversationId: activeConv.id,
+      activeWorkspaceId: currentWorkspace?.id,
+      isDemoMode,
+    });
+
+    if (!insertion.ok) {
       setAiDraftResult(null);
       addToast({
         title: 'Draft Mismatch',
@@ -251,7 +293,7 @@ export const InboxView: React.FC = () => {
       return;
     }
 
-    setReplyText(aiDraftResult.replyText);
+    setComposerState(insertion.nextComposer);
     addToast({
       title: 'Draft Copied',
       description: 'AI draft inserted into composer for review.',
@@ -413,6 +455,7 @@ export const InboxView: React.FC = () => {
                     setActiveConversationId(conv.id);
                     if (conv.unread) markConversationRead(conv.id, false);
                     setAiDraftResult(null);
+                    setComposerState(EMPTY_COMPOSER_STATE);
                     setCreatedTaskTitles(new Set());
                     setIsSuggesting(false);
                     setMobileView('thread');
@@ -908,7 +951,9 @@ export const InboxView: React.FC = () => {
                   <textarea
                     rows={2}
                     value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
+                    onChange={(e) =>
+                      setComposerState(createBoundComposerState(e.target.value, activeConv.id))
+                    }
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
