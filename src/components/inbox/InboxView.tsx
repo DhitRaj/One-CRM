@@ -54,6 +54,25 @@ import {
   releaseSuggestedTaskLock,
 } from './suggested-task-helpers';
 import { resolveActiveConversation } from './active-conversation-helpers';
+import {
+  EMPTY_PANEL_NOTE_STATE,
+  EMPTY_QUICK_TASK_STATE,
+  beginPanelNoteSubmission,
+  beginQuickTaskSubmission,
+  buildCustomerPanelContextKey,
+  completePanelNoteSubmission,
+  completeQuickTaskSubmission,
+  createPanelSubmissionLock,
+  invalidatePanelSubmissionLock,
+  reconcilePanelNoteOnContextChange,
+  reconcileQuickTaskOnContextChange,
+  setPanelNoteDraft,
+  setQuickTaskDraftTitle,
+  setQuickTaskFormOpen,
+  type BoundPanelNoteState,
+  type BoundQuickTaskState,
+  type PanelSubmissionLock,
+} from './customer-panel-helpers';
 
 export const InboxView: React.FC = () => {
   const { currentWorkspace, isDemoMode } = useAuth();
@@ -157,12 +176,49 @@ export const InboxView: React.FC = () => {
   // Audio simulation state
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
 
-  // Note state in right panel
-  const [newNote, setNewNote] = useState('');
+  // Note state in right panel (context-bound)
+  const [noteState, setNoteState] = useState<BoundPanelNoteState>(EMPTY_PANEL_NOTE_STATE);
+  const noteSubmissionLockRef = useRef<PanelSubmissionLock>(createPanelSubmissionLock());
 
-  // Quick task modal state in right panel
-  const [quickTaskTitle, setQuickTaskTitle] = useState('');
-  const [isAddingTask, setIsAddingTask] = useState(false);
+  // Quick task modal state in right panel (context-bound)
+  const [quickTaskState, setQuickTaskState] = useState<BoundQuickTaskState>(
+    EMPTY_QUICK_TASK_STATE
+  );
+  const quickTaskSubmissionLockRef = useRef<PanelSubmissionLock>(createPanelSubmissionLock());
+
+  const panelContextKey = buildCustomerPanelContextKey({
+    isDemoMode,
+    workspaceId: currentWorkspace?.id,
+    conversationId: resolvedConversationId,
+    customerId: activeCustomer?.id,
+  });
+
+  const newNote =
+    panelContextKey && noteState.contextKey === panelContextKey ? noteState.text : '';
+  const isNoteSubmitting = Boolean(
+    panelContextKey &&
+      noteState.contextKey === panelContextKey &&
+      noteState.submittingRequestId !== null
+  );
+  const quickTaskTitle =
+    panelContextKey && quickTaskState.contextKey === panelContextKey
+      ? quickTaskState.title
+      : '';
+  const isAddingTask = Boolean(
+    panelContextKey && quickTaskState.contextKey === panelContextKey && quickTaskState.isOpen
+  );
+  const isSavingQuickTask = Boolean(
+    panelContextKey &&
+      quickTaskState.contextKey === panelContextKey &&
+      quickTaskState.submittingRequestId !== null
+  );
+
+  useEffect(() => {
+    invalidatePanelSubmissionLock(noteSubmissionLockRef.current);
+    invalidatePanelSubmissionLock(quickTaskSubmissionLockRef.current);
+    setNoteState((prev) => reconcilePanelNoteOnContextChange(prev, panelContextKey));
+    setQuickTaskState((prev) => reconcileQuickTaskOnContextChange(prev, panelContextKey));
+  }, [panelContextKey]);
 
   // Customer tasks for panel
   const customerTasks = activeCustomer ? tasks.filter((t) => t.customerId === activeCustomer.id) : [];
@@ -412,27 +468,84 @@ export const InboxView: React.FC = () => {
     }
   };
 
-  const handleAddNote = () => {
-    if (!newNote.trim() || !activeCustomer) return;
-    addCustomerNote(activeCustomer.id, newNote);
-    setNewNote('');
+  const handleAddNote = async () => {
+    if (!activeCustomer) return;
+    const submission = beginPanelNoteSubmission(
+      noteState,
+      panelContextKey,
+      noteSubmissionLockRef.current
+    );
+    if (!('token' in submission)) return;
+
+    const targetCustomerId = activeCustomer.id;
+    const { token, targetContextKey, text, nextState } = submission;
+    setNoteState(nextState);
+
+    let succeeded = false;
+    try {
+      succeeded = await addCustomerNote(targetCustomerId, text);
+    } catch (err) {
+      console.error('Failed to add customer note:', err);
+      succeeded = false;
+    } finally {
+      setNoteState((prev) =>
+        completePanelNoteSubmission(
+          prev,
+          noteSubmissionLockRef.current,
+          token,
+          targetContextKey,
+          succeeded
+        )
+      );
+    }
   };
 
-  const handleCreateQuickTask = () => {
-    if (!quickTaskTitle.trim() || !activeConv) return;
-    addTask({
-      title: quickTaskTitle,
-      customerId: activeConv.customerId,
-      customerName: activeConv.customerName,
-      type: 'follow_up',
-      priority: activeConv.priority,
-      dueDate: new Date().toISOString().split('T')[0],
-      status: 'pending',
-      assignedUser: 'Alex Morgan',
-      conversationId: activeConv.id
-    });
-    setQuickTaskTitle('');
-    setIsAddingTask(false);
+  const handleCreateQuickTask = async () => {
+    if (!activeConv) return;
+    const submission = beginQuickTaskSubmission(
+      quickTaskState,
+      panelContextKey,
+      quickTaskSubmissionLockRef.current
+    );
+    if (!('token' in submission)) return;
+
+    const targetConv = activeConv;
+    const { token, targetContextKey, title, nextState } = submission;
+    setQuickTaskState(nextState);
+
+    let succeeded = false;
+    try {
+      const created = await addTask({
+        title,
+        customerId: targetConv.customerId,
+        customerName: targetConv.customerName,
+        type: 'follow_up',
+        priority: targetConv.priority,
+        dueDate: new Date().toISOString().split('T')[0],
+        status: 'pending',
+        assignedUser: 'Alex Morgan',
+        conversationId: targetConv.id
+      });
+      succeeded = Boolean(created);
+    } catch (err) {
+      console.error('Failed to create quick task:', err);
+      addToast({
+        title: 'Task Creation Failed',
+        description: 'Could not save quick task. Please try again.',
+        type: 'error'
+      });
+      succeeded = false;
+    } finally {
+      setQuickTaskState((prev) =>
+        completeQuickTaskSubmission(
+          prev,
+          quickTaskSubmissionLockRef.current,
+          token,
+          targetContextKey,
+          succeeded
+        )
+      );
+    }
   };
 
   const toggleAudioPlay = (msgId: string) => {
@@ -1167,7 +1280,11 @@ export const InboxView: React.FC = () => {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#172033]">Follow-ups & Tasks</span>
                 <button
-                  onClick={() => setIsAddingTask(!isAddingTask)}
+                  onClick={() =>
+                    setQuickTaskState((prev) =>
+                      setQuickTaskFormOpen(prev, !isAddingTask, panelContextKey)
+                    )
+                  }
                   className="text-[11px] text-[#635BFF] hover:underline flex items-center gap-0.5 cursor-pointer font-medium"
                 >
                   <Plus className="w-3 h-3" /> New Task
@@ -1179,18 +1296,34 @@ export const InboxView: React.FC = () => {
                   <input
                     type="text"
                     value={quickTaskTitle}
-                    onChange={(e) => setQuickTaskTitle(e.target.value)}
+                    onChange={(e) =>
+                      setQuickTaskState((prev) =>
+                        setQuickTaskDraftTitle(prev, e.target.value, panelContextKey)
+                      )
+                    }
+                    disabled={isSavingQuickTask}
                     placeholder="E.g. Send quotation by 4 PM"
-                    className="w-full text-xs p-1.5 border border-[#E5E7EB] rounded bg-white outline-none"
+                    className="w-full text-xs p-1.5 border border-[#E5E7EB] rounded bg-white outline-none disabled:opacity-60"
                   />
                   <div className="flex justify-end gap-1.5">
                     <button
-                      onClick={() => setIsAddingTask(false)}
-                      className="px-2 py-0.5 text-[11px] text-slate-500 rounded cursor-pointer"
+                      onClick={() =>
+                        setQuickTaskState((prev) =>
+                          setQuickTaskFormOpen(prev, false, panelContextKey)
+                        )
+                      }
+                      disabled={isSavingQuickTask}
+                      className="px-2 py-0.5 text-[11px] text-slate-500 rounded cursor-pointer disabled:opacity-50"
                     >
                       Cancel
                     </button>
-                    <Button size="sm" variant="primary" onClick={handleCreateQuickTask}>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={isSavingQuickTask}
+                      disabled={isSavingQuickTask || !quickTaskTitle.trim()}
+                      onClick={handleCreateQuickTask}
+                    >
                       Save
                     </Button>
                   </div>
@@ -1219,12 +1352,21 @@ export const InboxView: React.FC = () => {
                 <input
                   type="text"
                   value={newNote}
-                  onChange={(e) => setNewNote(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAddNote()}
+                  onChange={(e) =>
+                    setNoteState((prev) => setPanelNoteDraft(prev, e.target.value, panelContextKey))
+                  }
+                  onKeyDown={(e) => e.key === 'Enter' && !isNoteSubmitting && handleAddNote()}
+                  disabled={isNoteSubmitting}
                   placeholder="Add private note..."
-                  className="flex-1 text-xs px-2.5 py-1 rounded border border-[#E5E7EB] outline-none"
+                  className="flex-1 text-xs px-2.5 py-1 rounded border border-[#E5E7EB] outline-none disabled:opacity-60"
                 />
-                <Button size="sm" variant="outline" onClick={handleAddNote}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={isNoteSubmitting}
+                  disabled={isNoteSubmitting || !newNote.trim()}
+                  onClick={handleAddNote}
+                >
                   Add
                 </Button>
               </div>

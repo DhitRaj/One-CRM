@@ -110,7 +110,7 @@ interface AppContextType {
   addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>) => Customer;
   updateCustomer: (id: string, customer: Partial<Customer>) => void;
   deleteCustomer: (id: string) => void;
-  addCustomerNote: (customerId: string, noteText: string) => void;
+  addCustomerNote: (customerId: string, noteText: string) => Promise<boolean>;
 
   // Conversations & Inbox
   conversations: Conversation[];
@@ -641,13 +641,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const addCustomerNote = (customerId: string, noteText: string) => {
-    if (!noteText.trim()) return;
+  const addCustomerNote = async (customerId: string, noteText: string): Promise<boolean> => {
+    const trimmed = noteText.trim();
+    if (!trimmed) return false;
 
+    const tempId = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const newNote = {
-      id: `note-${Date.now()}`,
+      id: tempId,
       author: user?.user_metadata?.full_name || 'Alex Morgan',
-      text: noteText.trim(),
+      text: trimmed,
       createdAt: 'Just now'
     };
 
@@ -659,15 +661,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     );
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
+    const isLive = Boolean(!isDemoMode && isConfigured && currentWorkspace?.id);
+    const workspaceId = currentWorkspace?.id || '';
+    const { ok, result } = await runWithLivePersistence(isLive, () =>
       customerService.addCustomerNote(
-        currentWorkspace.id,
+        workspaceId,
         customerId,
         newNote.author,
         newNote.text
-      ).catch(err => {
-        console.warn('Backend note save failed:', err);
+      )
+    );
+
+    if (!ok || (isLive && !result?.data)) {
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === customerId
+            ? { ...c, notes: c.notes.filter((n) => n.id !== tempId) }
+            : c
+        )
+      );
+      addToast({
+        title: 'Note Save Failed',
+        description: 'Could not save customer note. Your draft is preserved—please try again.',
+        type: 'error'
       });
+      return false;
+    }
+
+    if (isLive && result?.data) {
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === customerId
+            ? {
+                ...c,
+                notes: c.notes.map((n) => (n.id === tempId ? result.data! : n))
+              }
+            : c
+        )
+      );
     }
 
     addToast({
@@ -675,6 +706,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: 'Internal customer note recorded.',
       type: 'success'
     });
+    return true;
   };
 
   // Conversations & Messaging
