@@ -301,7 +301,7 @@ export const InboxView: React.FC = () => {
         setAiDraftResult(draft);
       } else {
         console.info(
-          `[YADAVA One AI] Discarded stale AI draft: activeReq=${generationLifecycleRef.current.activeRequestId}, reqId=${currentRequestId}`
+          `[ONE CRM AI] Discarded stale AI draft: activeReq=${generationLifecycleRef.current.activeRequestId}, reqId=${currentRequestId}`
         );
       }
     } catch (err) {
@@ -827,7 +827,7 @@ export const InboxView: React.FC = () => {
                       {isAI && (
                         <span className="text-[#635BFF] font-semibold flex items-center gap-1">
                           <Sparkles className="w-3 h-3" />
-                          YADAVA One AI
+                          ONE CRM AI
                         </span>
                       )}
                       {isCustomer && <span>{msg.senderName}</span>}

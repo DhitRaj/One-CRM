@@ -145,7 +145,7 @@ export const Header: React.FC = () => {
           <span className="text-xs font-semibold">Brain Active</span>
         </div>
 
-        {/* YADAVA Sidekick Toggle */}
+        {/* ONE Sidekick Toggle */}
         <button
           type="button"
           onClick={() => setIsSidekickOpen((prev) => !prev)}
@@ -156,7 +156,7 @@ export const Header: React.FC = () => {
               ? 'bg-[#635BFF] text-white border-[#635BFF] shadow-2xs'
               : 'bg-white text-[#172033] border-[#E5E7EB] hover:bg-[#F8FAFC] hover:border-slate-300'
           }`}
-          title="Toggle YADAVA Sidekick"
+          title="Toggle ONE Sidekick"
         >
           <Bot className={`w-3.5 h-3.5 ${isSidekickOpen ? 'text-white' : 'text-[#635BFF]'}`} aria-hidden="true" />
           <span className="hidden sm:inline">Sidekick</span>
@@ -259,7 +259,7 @@ export const Header: React.FC = () => {
 
           {helpOpen && (
             <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-[#E5E7EB] p-4 z-50 text-xs">
-              <h4 className="font-semibold text-[#172033] mb-1">YADAVA One Quick Guide</h4>
+              <h4 className="font-semibold text-[#172033] mb-1">ONE CRM Quick Guide</h4>
               <p className="text-[11px] text-[#667085] mb-3 leading-relaxed">
                 Customer relationships. Conversations. Business. All in one. Backend data synchronization is powered by Supabase PostgreSQL with multi-tenant RLS.
               </p>

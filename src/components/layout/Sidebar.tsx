@@ -155,9 +155,9 @@ export const Sidebar: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-sm tracking-tight text-[#172033]">YADAVA</span>
+                  <span className="font-bold text-sm tracking-tight text-[#172033]">ONE</span>
                   <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-[#635BFF]/10 text-[#635BFF] border border-[#635BFF]/20 uppercase">
-                    One
+                    CRM
                   </span>
                 </div>
                 <p className="text-[10px] text-[#667085] truncate font-medium">AI CRM & Business Platform</p>

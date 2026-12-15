@@ -16,9 +16,7 @@ dist-ssr
 supabase/.temp/
 
 # Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-!.vscode/settings.json
+.vscode/
 .idea
 .DS_Store
 *.suo
@@ -26,7 +24,15 @@ supabase/.temp/
 *.njsproj
 *.sln
 *.sw?
+
+# AI agents, GSD, and local tooling
 .agent/
-.agent/*
-.agent/.gitignore
-.agent/.gitignore/*
+.agents/
+.gemini/
+.gsd/
+.kombai/
+GSD-STYLE.md
+PROJECT_RULES.md
+adapters/
+model_capabilities.yaml
+skills-lock.json

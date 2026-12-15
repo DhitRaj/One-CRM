@@ -171,7 +171,7 @@ export async function extractSafeEdgeError(error: unknown, data: unknown): Promi
       return errObj.message.trim();
     }
   }
-  return 'Unable to reach YADAVA Sidekick. Please try again.';
+  return 'Unable to reach ONE Sidekick. Please try again.';
 }
 
 export const sidekickService = {

@@ -46,7 +46,7 @@ export const SidekickComposer: React.FC<SidekickComposerProps> = ({
       className="p-3 border-t border-[#E5E7EB] bg-white shrink-0 space-y-1.5"
     >
       <label htmlFor="sidekick-prompt-input" className="sr-only">
-        Ask YADAVA Sidekick
+        Ask ONE Sidekick
       </label>
       <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] focus-within:border-[#635BFF] focus-within:ring-2 focus-within:ring-[#635BFF]/20 transition-all">
         <textarea

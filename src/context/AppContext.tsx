@@ -198,7 +198,7 @@ function safeLoad<T>(key: string, fallback: T): T {
     const saved = localStorage.getItem(key);
     return saved ? JSON.parse(saved) : fallback;
   } catch (err) {
-    console.warn(`[YADAVA One Storage] Failed to load "${key}", using fallback:`, err);
+    console.warn(`[ONE CRM Storage] Failed to load "${key}", using fallback:`, err);
     return fallback;
   }
 }
@@ -207,7 +207,7 @@ function safeSave(key: string, data: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch (err) {
-    console.warn(`[YADAVA One Storage] Failed to persist "${key}":`, err);
+    console.warn(`[ONE CRM Storage] Failed to persist "${key}":`, err);
   }
 }
 
@@ -480,7 +480,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (err) {
       if (!isAuthorized()) return;
-      console.warn('[YADAVA One Backend Sync] Error hydrating workspace records:', err);
+      console.warn('[ONE CRM Backend Sync] Error hydrating workspace records:', err);
       addToast({
         title: 'Workspace Sync Failed',
         description: 'Could not load workspace records from backend.',

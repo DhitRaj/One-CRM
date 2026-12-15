@@ -63,7 +63,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({ isOpen, onCl
       isOpen={isOpen}
       onClose={onClose}
       title="Create New Customer Record"
-      subtitle="Add customer to the YADAVA One workspace"
+      subtitle="Add customer to the ONE CRM workspace"
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">

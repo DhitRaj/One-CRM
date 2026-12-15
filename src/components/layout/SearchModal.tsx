@@ -242,7 +242,7 @@ export const SearchModal: React.FC = () => {
         {/* Footer */}
         <div className="px-4 py-2 bg-slate-50 border-t border-[#E5E7EB] text-[11px] text-[#667085] flex items-center justify-between">
           <span>Use <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono">↑</kbd> <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono">↓</kbd> to navigate</span>
-          <span>YADAVA One</span>
+          <span>ONE CRM</span>
         </div>
       </div>
     </div>

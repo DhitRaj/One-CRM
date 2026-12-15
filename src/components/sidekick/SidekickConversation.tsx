@@ -42,7 +42,7 @@ export const SidekickConversation: React.FC<SidekickConversationProps> = ({
       className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[#F8FAFC]"
       role="log"
       aria-live="polite"
-      aria-label="YADAVA Sidekick conversation"
+      aria-label="ONE Sidekick conversation"
     >
       {errorMessage && (
         <div
@@ -74,7 +74,7 @@ export const SidekickConversation: React.FC<SidekickConversationProps> = ({
                 <Bot className="w-4 h-4 text-[#635BFF]" aria-hidden="true" />
               </div>
               <h3 className="text-xs font-semibold text-[#172033]">
-                YADAVA Sidekick Workspace Assistant
+                ONE Sidekick Workspace Assistant
               </h3>
             </div>
             <p className="text-xs text-[#667085] leading-relaxed">

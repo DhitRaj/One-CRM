@@ -38,7 +38,7 @@ export const SidekickHeader: React.FC<SidekickHeaderProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 id="yadava-sidekick-title" className="text-sm font-semibold text-[#172033] truncate">
-                YADAVA Sidekick
+                ONE Sidekick
               </h2>
               {mode === 'live' && (
                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-medium text-[#667085]">
@@ -71,7 +71,7 @@ export const SidekickHeader: React.FC<SidekickHeaderProps> = ({
             onClick={onClose}
             className="p-1.5 rounded-lg text-[#667085] hover:text-[#172033] hover:bg-slate-100 transition-colors cursor-pointer"
             title="Close Sidekick (Esc)"
-            aria-label="Close YADAVA Sidekick"
+            aria-label="Close ONE Sidekick"
           >
             <X className="w-4 h-4" />
           </button>

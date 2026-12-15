@@ -1,7 +1,7 @@
 import type { SidekickConversationState, SidekickMessage, SidekickStatus } from './sidekick-types';
 
 export const SIDEKICK_NOT_CONNECTED_NOTICE =
-  'YADAVA Sidekick is in offline Demo Mode. Connect to an authenticated workspace to run live read-only CRM queries.';
+  'ONE Sidekick is in offline Demo Mode. Connect to an authenticated workspace to run live read-only CRM queries.';
 
 export const SIDEKICK_DESKTOP_BREAKPOINT_PX = 1024;
 

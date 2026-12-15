@@ -191,7 +191,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-xl font-bold tracking-tight text-[#172033]">YADAVA One</h2>
+              <h2 className="text-xl font-bold tracking-tight text-[#172033]">ONE CRM</h2>
               <p className="text-xs text-slate-500 font-medium">AI-powered CRM & Business Management</p>
             </div>
           </div>
