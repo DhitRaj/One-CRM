@@ -57,6 +57,9 @@ export const businessBrainService = {
         .single();
 
       if (error) throw error;
+      if (!data) {
+        return { data: null, error: new Error('Product creation did not return a persisted record.') };
+      }
       return {
         data: {
           id: data.id,
@@ -87,13 +90,24 @@ export const businessBrainService = {
       if (updates.availability !== undefined) payload.availability = updates.availability;
       if (updates.features !== undefined) payload.features = updates.features;
 
-      const { error } = await supabase
+      if (Object.keys(payload).length === 0) {
+        return { error: new Error('No product fields provided to update.') };
+      }
+
+      const { data, error } = await supabase
         .from('products')
         .update(payload)
         .eq('id', productId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('Product record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }
@@ -102,13 +116,20 @@ export const businessBrainService = {
   async deleteProduct(workspaceId: string, productId: string): Promise<{ error: Error | null }> {
     if (!isSupabaseConfigured()) return { error: null };
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('products')
         .delete()
         .eq('id', productId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('Product record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }
@@ -157,6 +178,9 @@ export const businessBrainService = {
         .single();
 
       if (error) throw error;
+      if (!data) {
+        return { data: null, error: new Error('FAQ creation did not return a persisted record.') };
+      }
       return {
         data: {
           id: data.id,
@@ -182,13 +206,24 @@ export const businessBrainService = {
       if (updates.category !== undefined) payload.category = updates.category;
       if (updates.tags !== undefined) payload.tags = updates.tags;
 
-      const { error } = await supabase
+      if (Object.keys(payload).length === 0) {
+        return { error: new Error('No FAQ fields provided to update.') };
+      }
+
+      const { data, error } = await supabase
         .from('faqs')
         .update(payload)
         .eq('id', faqId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('FAQ record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }
@@ -197,13 +232,20 @@ export const businessBrainService = {
   async deleteFAQ(workspaceId: string, faqId: string): Promise<{ error: Error | null }> {
     if (!isSupabaseConfigured()) return { error: null };
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('faqs')
         .delete()
         .eq('id', faqId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('FAQ record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }
@@ -245,11 +287,16 @@ export const businessBrainService = {
         last_updated: new Date().toISOString()
       }).eq('workspace_id', workspaceId);
 
-      const { error } = isUUID 
-        ? await query.eq('id', policyIdOrSlug)
-        : await query.eq('slug', policyIdOrSlug);
+      const { data, error } = isUUID
+        ? await query.eq('id', policyIdOrSlug).select('id').maybeSingle()
+        : await query.eq('slug', policyIdOrSlug).select('id').maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('Policy record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }
@@ -300,6 +347,9 @@ export const businessBrainService = {
         .single();
 
       if (error) throw error;
+      if (!data) {
+        return { data: null, error: new Error('Document creation did not return a persisted record.') };
+      }
       return {
         data: {
           id: data.id,
@@ -376,12 +426,23 @@ export const businessBrainService = {
       if (updates.autoReplyChannels !== undefined) payload.auto_reply_channels = updates.autoReplyChannels;
       if (updates.responseSpeedSeconds !== undefined) payload.response_speed_seconds = updates.responseSpeedSeconds;
 
-      const { error } = await supabase
+      if (Object.keys(payload).length === 0) {
+        return { error: new Error('No AI instruction fields provided to update.') };
+      }
+
+      const { data, error } = await supabase
         .from('ai_instructions')
         .update(payload)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('AI instructions record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }
@@ -421,13 +482,20 @@ export const businessBrainService = {
   async toggleAutomation(workspaceId: string, automationId: string, status: 'active' | 'paused'): Promise<{ error: Error | null }> {
     if (!isSupabaseConfigured()) return { error: null };
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('automations')
         .update({ status })
         .eq('id', automationId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('Automation record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }

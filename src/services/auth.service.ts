@@ -1,9 +1,14 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { User, Session, AuthChangeEvent } from '@supabase/supabase-js';
+import { isObfuscatedDuplicateSignup, normalizeAuthEmail } from '../context/auth-state-helpers';
 
 export interface AuthResponse<T = unknown> {
   data: T | null;
   error: Error | null;
+}
+
+function getAuthRedirectUrl(): string | undefined {
+  return typeof window !== 'undefined' ? window.location.origin : undefined;
 }
 
 export const authService = {
@@ -35,7 +40,12 @@ export const authService = {
     }
   },
 
-  async signUp(email: string, password: string, fullName: string, workspaceName?: string): Promise<AuthResponse<{ user: User | null; session: Session | null }>> {
+  async signUp(
+    email: string,
+    password: string,
+    fullName: string,
+    workspaceName?: string
+  ): Promise<AuthResponse<{ user: User | null; session: Session | null; isDuplicateSignup: boolean }>> {
     if (!isSupabaseConfigured()) {
       return {
         data: null,
@@ -43,20 +53,36 @@ export const authService = {
       };
     }
 
+    const normalizedEmail = normalizeAuthEmail(email);
+    const trimmedFullName = fullName.trim();
+    const trimmedWorkspaceName = workspaceName?.trim();
+
+    if (!normalizedEmail) {
+      return { data: null, error: new Error('Email address is required.') };
+    }
+
     try {
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: normalizedEmail,
         password,
         options: {
+          emailRedirectTo: getAuthRedirectUrl(),
           data: {
-            full_name: fullName,
-            workspace_name: workspaceName || `${fullName}'s Business`
+            full_name: trimmedFullName,
+            workspace_name: trimmedWorkspaceName || `${trimmedFullName}'s Business`
           }
         }
       });
 
       if (error) throw error;
-      return { data: { user: data.user, session: data.session }, error: null };
+      return {
+        data: {
+          user: data.user,
+          session: data.session,
+          isDuplicateSignup: isObfuscatedDuplicateSignup(data.user, data.session)
+        },
+        error: null
+      };
     } catch (err: any) {
       return { data: null, error: err };
     }
@@ -70,9 +96,14 @@ export const authService = {
       };
     }
 
+    const normalizedEmail = normalizeAuthEmail(email);
+    if (!normalizedEmail) {
+      return { data: null, error: new Error('Email address is required.') };
+    }
+
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: normalizedEmail,
         password
       });
 
@@ -80,6 +111,30 @@ export const authService = {
       return { data: { user: data.user, session: data.session }, error: null };
     } catch (err: any) {
       return { data: null, error: err };
+    }
+  },
+
+  async resendConfirmationEmail(email: string): Promise<{ error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return {
+        error: new Error('Supabase is not configured. Please configure your .env file.')
+      };
+    }
+    const normalizedEmail = normalizeAuthEmail(email);
+    if (!normalizedEmail) {
+      return { error: new Error('Email address is required.') };
+    }
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: normalizedEmail,
+        options: {
+          emailRedirectTo: getAuthRedirectUrl()
+        }
+      });
+      return { error };
+    } catch (err: any) {
+      return { error: err };
     }
   },
 
@@ -101,9 +156,32 @@ export const authService = {
         error: new Error('Supabase is not configured. Please configure your .env file.')
       };
     }
+    const normalizedEmail = normalizeAuthEmail(email);
+    if (!normalizedEmail) {
+      return { error: new Error('Email address is required.') };
+    }
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: getAuthRedirectUrl()
+      });
+      return { error };
+    } catch (err: any) {
+      return { error: err };
+    }
+  },
+
+  async updatePassword(newPassword: string): Promise<{ error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return {
+        error: new Error('Supabase is not configured. Please configure your .env file.')
+      };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { error: new Error('Password must be at least 6 characters long.') };
+    }
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword
       });
       return { error };
     } catch (err: any) {

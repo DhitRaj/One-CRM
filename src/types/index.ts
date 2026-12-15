@@ -1,5 +1,3 @@
-export const NEXORA_VERSION = '1.0.0';
-
 export type Channel = 'whatsapp' | 'call' | 'instagram' | 'facebook' | 'web' | 'email';
 
 export type CustomerStatus = 'lead' | 'active' | 'churn_risk' | 'vip' | 'inactive';
@@ -214,3 +212,38 @@ export type ActiveNavTab =
   | 'automations' 
   | 'analytics' 
   | 'settings';
+
+export interface AnalyticsDayActivity {
+  day: string;
+  count: number;
+  aiHandled: number;
+  humanHandled: number;
+}
+
+export interface AnalyticsChannelDistributionItem {
+  channel: string;
+  percentage: number;
+  count: number;
+  color: string;
+}
+
+export interface AnalyticsIntentDistributionItem {
+  label: string;
+  count: number;
+  percentage: number;
+  color: string;
+}
+
+export interface AnalyticsSummary {
+  totalConversations: number;
+  newCustomers: number;
+  pendingFollowups: number;
+  highIntentLeads: number;
+  avgResponseTime: string;
+  unresolvedConversations: number;
+  completedFollowups: number;
+  conversionRate: string;
+  activityByDay: AnalyticsDayActivity[];
+  channelDistribution: AnalyticsChannelDistributionItem[];
+  intentDistribution: AnalyticsIntentDistributionItem[];
+}

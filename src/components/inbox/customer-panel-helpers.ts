@@ -1,4 +1,4 @@
-import { CANONICAL_DEMO_WORKSPACE_ID } from './price-badge-helpers';
+import { CANONICAL_DEMO_WORKSPACE_ID, isValidIdentifier } from './price-badge-helpers';
 
 export interface CustomerPanelContextInput {
   isDemoMode: boolean;
@@ -43,15 +43,6 @@ export function createPanelSubmissionLock(): PanelSubmissionLock {
     activeToken: null,
     nextToken: 1,
   };
-}
-
-function isValidIdentifier(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.trim().length > 0 &&
-    value.trim() === value
-  );
 }
 
 /**

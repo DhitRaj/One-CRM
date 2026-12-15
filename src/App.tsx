@@ -1,5 +1,5 @@
 import React from 'react';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { AuthModal } from './components/auth/AuthModal';
@@ -14,10 +14,17 @@ import { SettingsView } from './components/settings/SettingsView';
 
 const MainViewContent: React.FC = () => {
   const { activeTab, isAuthModalOpen, setIsAuthModalOpen } = useApp();
+  const { isPasswordRecovery, clearPasswordRecovery } = useAuth();
 
   return (
     <>
-      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
+      <AuthModal
+        isOpen={isAuthModalOpen || isPasswordRecovery}
+        onClose={() => {
+          clearPasswordRecovery();
+          setIsAuthModalOpen(false);
+        }}
+      />
       {(() => {
         switch (activeTab) {
           case 'overview':

@@ -65,7 +65,12 @@ export const SearchModal: React.FC = () => {
         onClick={() => setIsSearchOpen(false)}
       />
 
-      <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-[#E5E7EB] overflow-hidden z-10 animate-in zoom-in-95 duration-150">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Global search"
+        className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-[#E5E7EB] overflow-hidden z-10 animate-in zoom-in-95 duration-150"
+      >
         {/* Search Input Bar */}
         <div className="flex items-center px-4 py-3.5 border-b border-[#E5E7EB] bg-white gap-3">
           <Search className="w-5 h-5 text-slate-400 shrink-0" />
@@ -78,7 +83,7 @@ export const SearchModal: React.FC = () => {
             className="flex-1 text-sm bg-transparent border-0 outline-none placeholder:text-slate-400 text-[#172033]"
           />
           {term && (
-            <button onClick={() => setTerm('')} className="p-1 text-slate-400 hover:text-slate-600 rounded">
+            <button onClick={() => setTerm('')} className="p-1 text-slate-400 hover:text-slate-600 rounded" aria-label="Clear search">
               <X className="w-4 h-4" />
             </button>
           )}
@@ -237,7 +242,7 @@ export const SearchModal: React.FC = () => {
         {/* Footer */}
         <div className="px-4 py-2 bg-slate-50 border-t border-[#E5E7EB] text-[11px] text-[#667085] flex items-center justify-between">
           <span>Use <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono">↑</kbd> <kbd className="px-1 py-0.5 bg-white border border-slate-200 rounded font-mono">↓</kbd> to navigate</span>
-          <span>NEXORA Business Brain v1.0</span>
+          <span>YADAVA One</span>
         </div>
       </div>
     </div>

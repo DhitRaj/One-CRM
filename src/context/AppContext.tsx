@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { CANONICAL_DEMO_WORKSPACE_ID } from '../lib/env';
 import type {
   ActiveNavTab,
   BusinessProfile,
@@ -41,7 +42,7 @@ import { businessBrainService } from '../services/business-brain.service';
 import { workspaceService } from '../services/workspace.service';
 import { syncService } from '../services/sync.service';
 import type { GroundedKnowledgeContext, AIDraftRequest, AIDraftResponse } from '../types/ai-brain';
-import { aiBrainService } from '../services/ai-brain.service';
+import { aiBrainService, LiveAIDraftError } from '../services/ai-brain.service';
 import {
   appendOptimisticMessage,
   applyTaskPatch,
@@ -65,6 +66,12 @@ import {
   type TaskFieldLedger,
   type WorkspaceHydrationState
 } from './persistence-helpers';
+import {
+  EMPTY_LIVE_AI_INSTRUCTIONS,
+  EMPTY_LIVE_BUSINESS_PROFILE,
+  computeLiveAnalytics,
+  resolveLiveOperatorName
+} from './live-mode-helpers';
 
 export interface Toast {
   id: string;
@@ -86,6 +93,10 @@ interface AppContextType {
   isSearchOpen: boolean;
   setIsSearchOpen: (open: boolean) => void;
 
+  // Sidekick Panel Visibility
+  isSidekickOpen: boolean;
+  setIsSidekickOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+
   // Auth & Backend Sync Status
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -101,15 +112,15 @@ interface AppContextType {
 
   // Profile & Workspace
   businessProfile: BusinessProfile;
-  updateBusinessProfile: (profile: Partial<BusinessProfile>) => void;
+  updateBusinessProfile: (profile: Partial<BusinessProfile>) => Promise<boolean>;
 
   // Customers
   customers: Customer[];
   selectedCustomerId: string | null;
   setSelectedCustomerId: (id: string | null) => void;
-  addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>) => Customer;
-  updateCustomer: (id: string, customer: Partial<Customer>) => void;
-  deleteCustomer: (id: string) => void;
+  addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>) => Promise<Customer | null>;
+  updateCustomer: (id: string, customer: Partial<Customer>) => Promise<boolean>;
+  deleteCustomer: (id: string) => Promise<boolean>;
   addCustomerNote: (customerId: string, noteText: string) => Promise<boolean>;
 
   // Conversations & Inbox
@@ -132,19 +143,19 @@ interface AppContextType {
 
   // Business Brain: Products
   products: Product[];
-  addProduct: (product: Omit<Product, 'id'>) => void;
-  updateProduct: (id: string, updates: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
+  addProduct: (product: Omit<Product, 'id'>) => Promise<Product | null>;
+  updateProduct: (id: string, updates: Partial<Product>) => Promise<boolean>;
+  deleteProduct: (id: string) => Promise<boolean>;
 
   // Business Brain: FAQs
   faqs: FAQ[];
-  addFAQ: (faq: Omit<FAQ, 'id' | 'updatedAt'>) => void;
-  updateFAQ: (id: string, updates: Partial<FAQ>) => void;
-  deleteFAQ: (id: string) => void;
+  addFAQ: (faq: Omit<FAQ, 'id' | 'updatedAt'>) => Promise<FAQ | null>;
+  updateFAQ: (id: string, updates: Partial<FAQ>) => Promise<boolean>;
+  deleteFAQ: (id: string) => Promise<boolean>;
 
   // Business Brain: Policies
   policies: Policy[];
-  updatePolicy: (id: string, content: string, summary: string) => void;
+  updatePolicy: (id: string, content: string, summary: string) => Promise<boolean>;
 
   // Business Brain: Documents
   documents: DocumentItem[];
@@ -153,12 +164,12 @@ interface AppContextType {
 
   // Business Brain: AI Instructions
   aiInstructions: AIInstructionConfig;
-  updateAIInstructions: (instructions: Partial<AIInstructionConfig>) => void;
+  updateAIInstructions: (instructions: Partial<AIInstructionConfig>) => Promise<boolean>;
 
   // Automations
   automations: AutomationRule[];
-  toggleAutomation: (id: string) => void;
-  addAutomation: (rule: Omit<AutomationRule, 'id' | 'runsCount' | 'successRate' | 'recentLogs'>) => void;
+  toggleAutomation: (id: string) => Promise<boolean>;
+  addAutomation: (rule: Omit<AutomationRule, 'id' | 'runsCount' | 'successRate' | 'recentLogs'>) => Promise<AutomationRule | null>;
 
   // Activity Feed & Notifications
   activities: ActivityItem[];
@@ -187,7 +198,7 @@ function safeLoad<T>(key: string, fallback: T): T {
     const saved = localStorage.getItem(key);
     return saved ? JSON.parse(saved) : fallback;
   } catch (err) {
-    console.warn(`[NEXORA Storage] Failed to load "${key}", using fallback:`, err);
+    console.warn(`[YADAVA One Storage] Failed to load "${key}", using fallback:`, err);
     return fallback;
   }
 }
@@ -196,23 +207,24 @@ function safeSave(key: string, data: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch (err) {
-    console.warn(`[NEXORA Storage] Failed to persist "${key}":`, err);
+    console.warn(`[YADAVA One Storage] Failed to persist "${key}":`, err);
   }
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentWorkspace, user, isDemoMode, isConfigured } = useAuth();
+  const { currentWorkspace, user, session, isDemoMode, isConfigured } = useAuth();
 
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSidekickOpen, setIsSidekickOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isBackendSyncing, setIsBackendSyncing] = useState(false);
 
   // Load from localStorage safely ONLY in Demo Mode; Authenticated Mode starts clean (empty collections)
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
-    isDemoMode ? safeLoad('nexora_business_profile', initialBusinessProfile) : initialBusinessProfile
+    isDemoMode ? safeLoad('nexora_business_profile', initialBusinessProfile) : EMPTY_LIVE_BUSINESS_PROFILE
   );
 
   const [customers, setCustomers] = useState<Customer[]>(() =>
@@ -250,29 +262,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const [aiInstructions, setAiInstructions] = useState<AIInstructionConfig>(() =>
-    isDemoMode ? safeLoad('nexora_ai_instructions', initialAIInstructions) : initialAIInstructions
+    isDemoMode ? safeLoad('nexora_ai_instructions', initialAIInstructions) : EMPTY_LIVE_AI_INSTRUCTIONS
   );
 
   const [automations, setAutomations] = useState<AutomationRule[]>(() =>
-    isDemoMode ? safeLoad('nexora_automations', initialAutomations) : initialAutomations
+    isDemoMode ? safeLoad('nexora_automations', initialAutomations) : []
   );
 
   const [activities, setActivities] = useState<ActivityItem[]>(() =>
-    isDemoMode ? safeLoad('nexora_activities', initialActivities) : initialActivities
+    isDemoMode ? safeLoad('nexora_activities', initialActivities) : []
   );
 
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    isDemoMode ? safeLoad('nexora_notifications', initialNotifications) : initialNotifications
+    isDemoMode ? safeLoad('nexora_notifications', initialNotifications) : []
   );
 
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const [aiBrief, setAiBrief] = useState(
-    'Your business received 24 enquiries today across WhatsApp, Phone, Web, and Social channels. 5 customers are showing strong buying intent. 3 follow-ups are overdue and 2 conversations need your urgent attention.'
+  const [aiBrief, setAiBrief] = useState(() =>
+    isDemoMode
+      ? 'Your business received 24 enquiries today across WhatsApp, Phone, Web, and Social channels. 5 customers are showing strong buying intent. 3 follow-ups are overdue and 2 conversations need your urgent attention.'
+      : ''
   );
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
   const taskFieldLedgerRef = React.useRef<TaskFieldLedger>(new Map());
   const inFlightDeletePatchesRef = React.useRef<Map<string, Partial<Task>>>(new Map());
+  const customerUpdateSeqRef = React.useRef<Map<string, number>>(new Map());
   const dataOriginModeRef = React.useRef<DataOriginMode>(isDemoMode ? 'demo' : 'authenticated');
   const prevIsDemoModeRef = React.useRef<boolean>(isDemoMode);
   const hydrationGuardRef = React.useRef<WorkspaceHydrationState>(
@@ -383,10 +398,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFaqs([]);
     setPolicies([]);
     setDocuments([]);
-    setAiInstructions(initialAIInstructions);
-    setBusinessProfile(initialBusinessProfile);
+    setAutomations([]);
+    setActivities([]);
+    setNotifications([]);
+    setAiBrief('');
+    setAiInstructions(EMPTY_LIVE_AI_INSTRUCTIONS);
+    setBusinessProfile(EMPTY_LIVE_BUSINESS_PROFILE);
     taskFieldLedgerRef.current.clear();
     inFlightDeletePatchesRef.current.clear();
+    customerUpdateSeqRef.current.clear();
   }, []);
 
   // Remote Supabase Data Hydration when authenticated
@@ -412,7 +432,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         businessBrainService.getPolicies(wsId),
         businessBrainService.getDocuments(wsId),
         businessBrainService.getAIInstructions(wsId),
-        workspaceService.getBusinessSettings(wsId)
+        workspaceService.getBusinessSettings(wsId),
+        businessBrainService.getAutomations(wsId)
       ]);
 
       // Race protection: reject stale/invalidated responses before any state mutation or toast
@@ -427,6 +448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const docRes = resolveRemoteCollection(unwrapSettledResult(settled[6]));
       const aiRes = resolveRemoteSingleton(unwrapSettledResult(settled[7]));
       const profRes = resolveRemoteSingleton(unwrapSettledResult(settled[8]));
+      const autoRes = resolveRemoteCollection(unwrapSettledResult(settled[9]));
 
       if (!isAuthorized()) return;
 
@@ -442,11 +464,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (docRes.ok && docRes.data !== null) setDocuments(docRes.data);
       if (aiRes.ok && aiRes.data) setAiInstructions(aiRes.data);
       if (profRes.ok && profRes.data) setBusinessProfile(profRes.data);
+      if (autoRes.ok && autoRes.data !== null) setAutomations(autoRes.data);
 
       const hasFailure =
         !custRes.ok || !convRes.ok || !taskRes.ok ||
         !prodRes.ok || !faqRes.ok || !polRes.ok ||
-        !docRes.ok || !aiRes.ok || !profRes.ok;
+        !docRes.ok || !aiRes.ok || !profRes.ok || !autoRes.ok;
 
       if (hasFailure && isAuthorized()) {
         addToast({
@@ -457,7 +480,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (err) {
       if (!isAuthorized()) return;
-      console.warn('[NEXORA Backend Sync] Error hydrating workspace records:', err);
+      console.warn('[YADAVA One Backend Sync] Error hydrating workspace records:', err);
       addToast({
         title: 'Workspace Sync Failed',
         description: 'Could not load workspace records from backend.',
@@ -490,6 +513,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       queueMicrotask(() => {
         if (!isCancelled) {
+          if (!isDemoMode) {
+            clearAuthenticatedWorkspaceState();
+          }
           setIsBackendSyncing(false);
         }
       });
@@ -538,100 +564,257 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return result;
   };
 
-  const updateBusinessProfile = (updates: Partial<BusinessProfile>) => {
-    setBusinessProfile((prev) => ({ ...prev, ...updates }));
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      workspaceService.updateBusinessSettings(currentWorkspace.id, updates).catch(err => {
-        console.warn('Backend update failed:', err);
+  const updateBusinessProfile = async (updates: Partial<BusinessProfile>): Promise<boolean> => {
+    if (isDemoMode) {
+      setBusinessProfile((prev) => ({ ...prev, ...updates }));
+      addToast({
+        title: 'Profile Updated',
+        description: 'Business brain identity has been updated.',
+        type: 'success'
       });
+      return true;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Profile Update Failed',
+        description: 'Active authenticated workspace is required to save business settings.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      workspaceService.updateBusinessSettings(currentWorkspace.id, updates)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Profile Update Failed',
+        description: result?.error?.message || 'Could not save business settings to backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    setBusinessProfile((prev) => ({ ...prev, ...updates }));
     addToast({
       title: 'Profile Updated',
       description: 'Business brain identity has been updated.',
       type: 'success'
     });
+    return true;
   };
 
   // Customer Actions
-  const addCustomer = (customerData: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>) => {
-    const newCustomer: Customer = {
-      ...customerData,
-      id: `cust-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0],
-      lastInteraction: 'Just now',
-      notes: [],
-      memory: {
-        preferences: ['Contact via ' + customerData.sourceChannel],
-        productsInterested: [],
-        previousQuestions: [],
-        commitments: [],
-        lastSummary: 'New customer record registered.',
-        outstandingIssues: []
-      }
-    };
-    setCustomers((prev) => [newCustomer, ...prev]);
+  const addCustomer = async (
+    customerData: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>
+  ): Promise<Customer | null> => {
+    if (isDemoMode) {
+      const newCustomer: Customer = {
+        ...customerData,
+        id: `cust-${Date.now()}`,
+        createdAt: new Date().toISOString().split('T')[0],
+        lastInteraction: 'Just now',
+        notes: [],
+        memory: {
+          preferences: ['Contact via ' + customerData.sourceChannel],
+          productsInterested: [],
+          previousQuestions: [],
+          commitments: [],
+          lastSummary: 'New customer record registered.',
+          outstandingIssues: []
+        }
+      };
+      setCustomers((prev) => [newCustomer, ...prev]);
 
-    // Add activity
+      setActivities((prev) => [
+        {
+          id: `act-${Date.now()}`,
+          type: 'enquiry',
+          title: 'New Customer Added',
+          description: `${newCustomer.name} was added to the workspace.`,
+          timestamp: 'Just now',
+          customerName: newCustomer.name,
+          channel: newCustomer.sourceChannel
+        },
+        ...prev
+      ]);
+
+      addToast({
+        title: 'Customer Created',
+        description: `${newCustomer.name} added successfully.`,
+        type: 'success'
+      });
+
+      return newCustomer;
+    }
+
+    const workspaceId = currentWorkspace?.id || '';
+    if (!isConfigured || !session?.user || !workspaceId) {
+      addToast({
+        title: 'Authentication Required',
+        description: 'Please sign in to an active workspace before creating customers.',
+        type: 'error'
+      });
+      return null;
+    }
+
+    const { data: persistedCustomer, error } = await customerService.createCustomer(
+      workspaceId,
+      customerData
+    );
+
+    if (error || !persistedCustomer) {
+      console.warn('Backend customer creation failed:', error?.message || 'Unknown error');
+      addToast({
+        title: 'Customer Creation Failed',
+        description: 'Could not save customer to your workspace. Please try again.',
+        type: 'error'
+      });
+      return null;
+    }
+
+    if (hydrationGuardRef.current.activeWorkspaceId !== workspaceId) {
+      return null;
+    }
+
+    setCustomers((prev) => [persistedCustomer, ...prev]);
     setActivities((prev) => [
       {
         id: `act-${Date.now()}`,
         type: 'enquiry',
         title: 'New Customer Added',
-        description: `${newCustomer.name} was added to the workspace.`,
+        description: `${persistedCustomer.name} was added to the workspace.`,
         timestamp: 'Just now',
-        customerName: newCustomer.name,
-        channel: newCustomer.sourceChannel
+        customerName: persistedCustomer.name,
+        channel: persistedCustomer.sourceChannel
       },
       ...prev
     ]);
 
-    // Background sync to Supabase if connected
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      customerService.createCustomer(currentWorkspace.id, customerData).catch(err => {
-        console.warn('Backend customer creation failed:', err);
-      });
-    }
-
     addToast({
       title: 'Customer Created',
-      description: `${newCustomer.name} added successfully.`,
+      description: `${persistedCustomer.name} saved to workspace.`,
       type: 'success'
     });
 
-    return newCustomer;
+    return persistedCustomer;
   };
 
-  const updateCustomer = (id: string, updates: Partial<Customer>) => {
-    setCustomers((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
+  const updateCustomer = async (id: string, updates: Partial<Customer>): Promise<boolean> => {
+    if (isDemoMode) {
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
+      );
+
+      addToast({
+        title: 'Customer Updated',
+        description: 'Customer record changes have been saved.',
+        type: 'info'
+      });
+      return true;
+    }
+
+    const workspaceId = currentWorkspace?.id || '';
+    if (!isConfigured || !session?.user || !workspaceId) {
+      addToast({
+        title: 'Authentication Required',
+        description: 'Please sign in to an active workspace before updating customers.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const nextSeq = (customerUpdateSeqRef.current.get(id) ?? 0) + 1;
+    customerUpdateSeqRef.current.set(id, nextSeq);
+
+    const { data: persistedCustomer, error } = await customerService.updateCustomer(
+      workspaceId,
+      id,
+      updates
     );
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      customerService.updateCustomer(currentWorkspace.id, id, updates).catch(err => {
-        console.warn('Backend customer update failed:', err);
+    if (error || !persistedCustomer) {
+      console.warn('Backend customer update failed:', error?.message || 'Unknown error');
+      addToast({
+        title: 'Customer Update Failed',
+        description: 'Could not save customer changes. Existing record was preserved.',
+        type: 'error'
       });
+      return false;
     }
+
+    if (
+      hydrationGuardRef.current.activeWorkspaceId !== workspaceId ||
+      customerUpdateSeqRef.current.get(id) !== nextSeq
+    ) {
+      return false;
+    }
+
+    setCustomers((prev) =>
+      prev.map((c) =>
+        c.id === id
+          ? {
+              ...persistedCustomer,
+              notes: c.notes
+            }
+          : c
+      )
+    );
 
     addToast({
       title: 'Customer Updated',
       description: 'Customer record changes have been saved.',
       type: 'info'
     });
+    return true;
   };
 
-  const deleteCustomer = (id: string) => {
+  const deleteCustomer = async (id: string): Promise<boolean> => {
     const target = customers.find((c) => c.id === id);
+
+    if (isDemoMode) {
+      setCustomers((prev) => prev.filter((c) => c.id !== id));
+      if (selectedCustomerId === id) {
+        setSelectedCustomerId(null);
+      }
+
+      addToast({
+        title: 'Customer Deleted',
+        description: target ? `${target.name} was removed.` : 'Customer record deleted.',
+        type: 'warning'
+      });
+      return true;
+    }
+
+    const workspaceId = currentWorkspace?.id || '';
+    if (!isConfigured || !session?.user || !workspaceId) {
+      addToast({
+        title: 'Authentication Required',
+        description: 'Please sign in to an active workspace before deleting customers.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { error } = await customerService.deleteCustomer(workspaceId, id);
+    if (error) {
+      console.warn('Backend customer delete failed:', error.message);
+      addToast({
+        title: 'Customer Delete Failed',
+        description: 'Could not delete customer from workspace. Please try again.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    if (hydrationGuardRef.current.activeWorkspaceId !== workspaceId) {
+      return false;
+    }
+
     setCustomers((prev) => prev.filter((c) => c.id !== id));
     if (selectedCustomerId === id) {
       setSelectedCustomerId(null);
-    }
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      customerService.deleteCustomer(currentWorkspace.id, id).catch(err => {
-        console.warn('Backend customer delete failed:', err);
-      });
     }
 
     addToast({
@@ -639,6 +822,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: target ? `${target.name} was removed.` : 'Customer record deleted.',
       type: 'warning'
     });
+    return true;
   };
 
   const addCustomerNote = async (customerId: string, noteText: string): Promise<boolean> => {
@@ -646,9 +830,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!trimmed) return false;
 
     const tempId = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const operatorName = resolveLiveOperatorName({ isDemoMode, user }) || 'Team Member';
     const newNote = {
       id: tempId,
-      author: user?.user_metadata?.full_name || 'Alex Morgan',
+      author: operatorName,
       text: trimmed,
       createdAt: 'Just now'
     };
@@ -693,9 +878,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map((c) =>
           c.id === customerId
             ? {
-                ...c,
-                notes: c.notes.map((n) => (n.id === tempId ? result.data! : n))
-              }
+              ...c,
+              notes: c.notes.map((n) => (n.id === tempId ? result.data! : n))
+            }
             : c
         )
       );
@@ -733,7 +918,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: tempId,
       conversationId,
       sender,
-      senderName: sender === 'human' ? (user?.user_metadata?.full_name || 'Alex Morgan') : 'Customer',
+      senderName:
+        sender === 'human'
+          ? resolveLiveOperatorName({ isDemoMode, user }) || 'Team Member'
+          : 'Customer',
       text: trimmedText,
       timestamp: 'Just now',
       channel: targetConv?.channel || 'web'
@@ -820,8 +1008,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       aiInstructions
     };
 
-    const activeWorkspaceId = currentWorkspace?.id || (isDemoMode ? 'demo-workspace-001' : '');
-    if (!activeWorkspaceId) return null;
+    if (!isDemoMode) {
+      if (!isConfigured || !session?.user || !currentWorkspace?.id) {
+        addToast({
+          title: 'Live AI Unavailable',
+          description: 'Please sign in to an active workspace to generate Live AI drafts.',
+          type: 'error'
+        });
+        return null;
+      }
+
+      try {
+        return await aiBrainService.generateLiveDraft({
+          workspaceId: currentWorkspace.id,
+          conversationId: conv.id,
+          requestedTone: tone,
+          latestCustomerMessage: triggerMsg?.text || '',
+          products,
+          faqs,
+          policies,
+        });
+      } catch (err) {
+        const message =
+          err instanceof LiveAIDraftError
+            ? err.message
+            : 'Unable to generate a live AI draft right now. Please try again.';
+        addToast({
+          title: 'Live AI Draft Failed',
+          description: message,
+          type: 'error'
+        });
+        return null;
+      }
+    }
+
+    const activeWorkspaceId = CANONICAL_DEMO_WORKSPACE_ID;
 
     const draftRequest: AIDraftRequest = {
       workspaceId: activeWorkspaceId,
@@ -1086,83 +1307,224 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Products CRUD
-  const addProduct = (prodData: Omit<Product, 'id'>) => {
-    const newProd: Product = {
-      ...prodData,
-      id: `prod-${Date.now()}`
-    };
-    setProducts((prev) => [newProd, ...prev]);
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.createProduct(currentWorkspace.id, prodData).catch(err => {
-        console.warn('Backend product create failed:', err);
+  const addProduct = async (prodData: Omit<Product, 'id'>): Promise<Product | null> => {
+    if (isDemoMode) {
+      const newProd: Product = {
+        ...prodData,
+        id: `prod-${Date.now()}`
+      };
+      setProducts((prev) => [newProd, ...prev]);
+      addToast({
+        title: 'Product Added',
+        description: `${newProd.name} is now available in knowledge base.`,
+        type: 'success'
       });
+      return newProd;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Add Product',
+        description: 'Active authenticated workspace is required to create a product.',
+        type: 'error'
+      });
+      return null;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.createProduct(currentWorkspace.id, prodData)
+    );
+    if (!ok || !result?.data) {
+      addToast({
+        title: 'Failed to Add Product',
+        description: result?.error?.message || 'Could not save product to backend.',
+        type: 'error'
+      });
+      return null;
+    }
+
+    const persistedProd = result.data;
+    setProducts((prev) => [persistedProd, ...prev]);
     addToast({
       title: 'Product Added',
-      description: `${newProd.name} is now available in knowledge base.`,
+      description: `${persistedProd.name} is now available in knowledge base.`,
       type: 'success'
     });
+    return persistedProd;
   };
 
-  const updateProduct = (id: string, updates: Partial<Product>) => {
+  const updateProduct = async (id: string, updates: Partial<Product>): Promise<boolean> => {
+    if (isDemoMode) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
+      );
+      addToast({
+        title: 'Product Updated',
+        description: 'Product specifications updated.',
+        type: 'info'
+      });
+      return true;
+    }
+
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Update Product',
+        description: 'Active authenticated workspace is required to update a product.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.updateProduct(currentWorkspace.id, id, updates)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Failed to Update Product',
+        description: result?.error?.message || 'Could not update product in backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
     setProducts((prev) =>
       prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
     );
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.updateProduct(currentWorkspace.id, id, updates).catch(err => {
-        console.warn('Backend product update failed:', err);
-      });
-    }
-
     addToast({
       title: 'Product Updated',
       description: 'Product specifications updated.',
       type: 'info'
     });
+    return true;
   };
 
-  const deleteProduct = (id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.deleteProduct(currentWorkspace.id, id).catch(err => {
-        console.warn('Backend product delete failed:', err);
+  const deleteProduct = async (id: string): Promise<boolean> => {
+    if (isDemoMode) {
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+      addToast({
+        title: 'Product Removed',
+        description: 'Item removed from catalog.',
+        type: 'warning'
       });
+      return true;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Delete Product',
+        description: 'Active authenticated workspace is required to delete a product.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.deleteProduct(currentWorkspace.id, id)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Failed to Delete Product',
+        description: result?.error?.message || 'Could not delete product from backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    setProducts((prev) => prev.filter((p) => p.id !== id));
     addToast({
       title: 'Product Removed',
       description: 'Item removed from catalog.',
       type: 'warning'
     });
+    return true;
   };
 
   // FAQs CRUD
-  const addFAQ = (faqData: Omit<FAQ, 'id' | 'updatedAt'>) => {
-    const newFAQ: FAQ = {
-      ...faqData,
-      id: `faq-${Date.now()}`,
-      updatedAt: new Date().toISOString().split('T')[0]
-    };
-    setFaqs((prev) => [newFAQ, ...prev]);
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.createFAQ(currentWorkspace.id, faqData).catch(err => {
-        console.warn('Backend FAQ create failed:', err);
+  const addFAQ = async (faqData: Omit<FAQ, 'id' | 'updatedAt'>): Promise<FAQ | null> => {
+    if (isDemoMode) {
+      const newFAQ: FAQ = {
+        ...faqData,
+        id: `faq-${Date.now()}`,
+        updatedAt: new Date().toISOString().split('T')[0]
+      };
+      setFaqs((prev) => [newFAQ, ...prev]);
+      addToast({
+        title: 'FAQ Added',
+        description: 'Knowledge base answer indexed.',
+        type: 'success'
       });
+      return newFAQ;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Add FAQ',
+        description: 'Active authenticated workspace is required to create an FAQ.',
+        type: 'error'
+      });
+      return null;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.createFAQ(currentWorkspace.id, faqData)
+    );
+    if (!ok || !result?.data) {
+      addToast({
+        title: 'Failed to Add FAQ',
+        description: result?.error?.message || 'Could not save FAQ to backend.',
+        type: 'error'
+      });
+      return null;
+    }
+
+    const persistedFAQ = result.data;
+    setFaqs((prev) => [persistedFAQ, ...prev]);
     addToast({
       title: 'FAQ Added',
       description: 'Knowledge base answer indexed.',
       type: 'success'
     });
+    return persistedFAQ;
   };
 
-  const updateFAQ = (id: string, updates: Partial<FAQ>) => {
+  const updateFAQ = async (id: string, updates: Partial<FAQ>): Promise<boolean> => {
+    if (isDemoMode) {
+      setFaqs((prev) =>
+        prev.map((f) =>
+          f.id === id
+            ? { ...f, ...updates, updatedAt: new Date().toISOString().split('T')[0] }
+            : f
+        )
+      );
+      addToast({
+        title: 'FAQ Updated',
+        description: 'Knowledge base answer updated.',
+        type: 'info'
+      });
+      return true;
+    }
+
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Update FAQ',
+        description: 'Active authenticated workspace is required to update an FAQ.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.updateFAQ(currentWorkspace.id, id, updates)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Failed to Update FAQ',
+        description: result?.error?.message || 'Could not update FAQ in backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
     setFaqs((prev) =>
       prev.map((f) =>
         f.id === id
@@ -1170,38 +1532,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : f
       )
     );
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.updateFAQ(currentWorkspace.id, id, updates).catch(err => {
-        console.warn('Backend FAQ update failed:', err);
-      });
-    }
-
     addToast({
       title: 'FAQ Updated',
       description: 'Knowledge base answer updated.',
       type: 'info'
     });
+    return true;
   };
 
-  const deleteFAQ = (id: string) => {
-    setFaqs((prev) => prev.filter((f) => f.id !== id));
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.deleteFAQ(currentWorkspace.id, id).catch(err => {
-        console.warn('Backend FAQ delete failed:', err);
+  const deleteFAQ = async (id: string): Promise<boolean> => {
+    if (isDemoMode) {
+      setFaqs((prev) => prev.filter((f) => f.id !== id));
+      addToast({
+        title: 'FAQ Deleted',
+        description: 'Knowledge base entry removed.',
+        type: 'warning'
       });
+      return true;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Delete FAQ',
+        description: 'Active authenticated workspace is required to delete an FAQ.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.deleteFAQ(currentWorkspace.id, id)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Failed to Delete FAQ',
+        description: result?.error?.message || 'Could not delete FAQ from backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    setFaqs((prev) => prev.filter((f) => f.id !== id));
     addToast({
       title: 'FAQ Deleted',
       description: 'Knowledge base entry removed.',
       type: 'warning'
     });
+    return true;
   };
 
   // Policies
-  const updatePolicy = (id: string, content: string, summary: string) => {
+  const updatePolicy = async (id: string, content: string, summary: string): Promise<boolean> => {
+    if (isDemoMode) {
+      setPolicies((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+              ...p,
+              content,
+              summary,
+              lastUpdated: new Date().toISOString().split('T')[0]
+            }
+            : p
+        )
+      );
+      addToast({
+        title: 'Policy Updated',
+        description: 'Business policy guidelines saved.',
+        type: 'success'
+      });
+      return true;
+    }
+
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Update Policy',
+        description: 'Active authenticated workspace is required to update a policy.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.updatePolicy(currentWorkspace.id, id, content, summary)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Failed to Update Policy',
+        description: result?.error?.message || 'Could not save policy to backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
     setPolicies((prev) =>
       prev.map((p) =>
         p.id === id
@@ -1214,22 +1637,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : p
       )
     );
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.updatePolicy(currentWorkspace.id, id, content, summary).catch(err => {
-        console.warn('Backend policy update failed:', err);
-      });
-    }
-
     addToast({
       title: 'Policy Updated',
       description: 'Business policy guidelines saved.',
       type: 'success'
     });
+    return true;
   };
 
   // Documents
   const addDocument = (name: string, size: string, type: string) => {
+    if (!isDemoMode) {
+      addToast({
+        title: 'Document Upload Not Enabled',
+        description: 'Live file storage and vector indexing are not yet configured for this workspace.',
+        type: 'info'
+      });
+      return;
+    }
+
     const newDoc: DocumentItem = {
       id: `doc-${Date.now()}`,
       name,
@@ -1240,19 +1666,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       vectorChunks: Math.floor(Math.random() * 20) + 12
     };
     setDocuments((prev) => [newDoc, ...prev]);
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.createDocument(currentWorkspace.id, {
-        name: newDoc.name,
-        size: newDoc.size,
-        type: newDoc.type,
-        uploadDate: newDoc.uploadDate,
-        status: newDoc.status,
-        vectorChunks: newDoc.vectorChunks
-      }).catch(err => {
-        console.warn('Backend document register failed:', err);
-      });
-    }
 
     addToast({
       title: 'Document Processed',
@@ -1278,52 +1691,109 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // AI Instructions
-  const updateAIInstructions = (instructions: Partial<AIInstructionConfig>) => {
-    setAiInstructions((prev) => ({ ...prev, ...instructions }));
-
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.updateAIInstructions(currentWorkspace.id, instructions).catch(err => {
-        console.warn('Backend AI instructions update failed:', err);
+  const updateAIInstructions = async (instructions: Partial<AIInstructionConfig>): Promise<boolean> => {
+    if (isDemoMode) {
+      setAiInstructions((prev) => ({ ...prev, ...instructions }));
+      addToast({
+        title: 'AI Rules Saved',
+        description: 'System prompt instructions updated.',
+        type: 'success'
       });
+      return true;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Failed to Save AI Rules',
+        description: 'Active authenticated workspace is required to save AI instructions.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.updateAIInstructions(currentWorkspace.id, instructions)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Failed to Save AI Rules',
+        description: result?.error?.message || 'Could not save AI instructions to backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    setAiInstructions((prev) => ({ ...prev, ...instructions }));
     addToast({
       title: 'AI Rules Saved',
       description: 'System prompt instructions updated.',
       type: 'success'
     });
+    return true;
   };
 
   // Automations
-  const toggleAutomation = (id: string) => {
-    let nextStatus: 'active' | 'paused' = 'active';
-    setAutomations((prev) =>
-      prev.map((a) => {
-        if (a.id === id) {
-          nextStatus = a.status === 'active' ? 'paused' : 'active';
-          return {
-            ...a,
-            status: nextStatus
-          };
-        }
-        return a;
-      })
-    );
+  const toggleAutomation = async (id: string): Promise<boolean> => {
+    const target = automations.find((a) => a.id === id);
+    if (!target) return false;
+    const nextStatus: 'active' | 'paused' = target.status === 'active' ? 'paused' : 'active';
 
-    if (!isDemoMode && isConfigured && currentWorkspace?.id) {
-      businessBrainService.toggleAutomation(currentWorkspace.id, id, nextStatus).catch(err => {
-        console.warn('Backend automation toggle failed:', err);
+    if (isDemoMode) {
+      setAutomations((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status: nextStatus } : a))
+      );
+      addToast({
+        title: 'Automation Updated',
+        description: `Workflow status set to ${nextStatus}.`,
+        type: 'info'
       });
+      return true;
     }
 
+    if (!isConfigured || !currentWorkspace?.id) {
+      addToast({
+        title: 'Automation Update Failed',
+        description: 'Active authenticated workspace is required to update automations.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    const { ok, result } = await runWithLivePersistence(true, () =>
+      businessBrainService.toggleAutomation(currentWorkspace.id, id, nextStatus)
+    );
+    if (!ok) {
+      addToast({
+        title: 'Automation Update Failed',
+        description: result?.error?.message || 'Could not update automation status in backend.',
+        type: 'error'
+      });
+      return false;
+    }
+
+    setAutomations((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, status: nextStatus } : a))
+    );
     addToast({
       title: 'Automation Updated',
       description: `Workflow status set to ${nextStatus}.`,
       type: 'info'
     });
+    return true;
   };
 
-  const addAutomation = (ruleData: Omit<AutomationRule, 'id' | 'runsCount' | 'successRate' | 'recentLogs'>) => {
+  const addAutomation = async (
+    ruleData: Omit<AutomationRule, 'id' | 'runsCount' | 'successRate' | 'recentLogs'>
+  ): Promise<AutomationRule | null> => {
+    if (!isDemoMode) {
+      addToast({
+        title: 'Automation Creation Unavailable',
+        description: 'Creating new automation rules in Live mode is not yet supported.',
+        type: 'info'
+      });
+      return null;
+    }
+
     const newRule: AutomationRule = {
       ...ruleData,
       id: `auto-${Date.now()}`,
@@ -1337,6 +1807,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       description: `${newRule.name} is now active.`,
       type: 'success'
     });
+    return newRule;
   };
 
   // Notifications
@@ -1357,13 +1828,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // AI Brief
   const generateAIBrief = () => {
+    const activeCusts = customers.filter((c) => c.status === 'active').length;
+    const highIntent = customers.filter((c) => c.intent === 'high').length;
+    const pendingFollowups = tasks.filter((t) => t.status === 'pending').length;
+    const unreadConvs = conversations.filter((c) => c.unread).length;
+
+    if (!isDemoMode) {
+      if (customers.length === 0 && conversations.length === 0 && tasks.length === 0) {
+        setAiBrief('');
+        addToast({
+          title: 'No Workspace Activity Yet',
+          description: 'Add customers, conversations, or tasks to generate a live operational summary.',
+          type: 'info'
+        });
+        return;
+      }
+
+      setAiBrief(
+        `Live workspace summary: ${activeCusts} active clients, ${highIntent} high-intent leads, ${pendingFollowups} pending follow-ups, and ${unreadConvs} unread conversations.`
+      );
+      addToast({
+        title: 'Summary Updated',
+        description: 'Workspace metrics refreshed from current records.',
+        type: 'success'
+      });
+      return;
+    }
+
     setIsGeneratingBrief(true);
     setTimeout(() => {
-      const activeCusts = customers.filter((c) => c.status === 'active').length;
-      const highIntent = customers.filter((c) => c.intent === 'high').length;
-      const pendingFollowups = tasks.filter((t) => t.status === 'pending').length;
-      const unreadConvs = conversations.filter((c) => c.unread).length;
-
       const dynamicBrief = `Your business has ${activeCusts} active clients and ${highIntent} high-intent prospective buyers. There are ${pendingFollowups} pending commitments awaiting team review, and ${unreadConvs} unread customer inquiries across channels.`;
 
       setAiBrief(dynamicBrief);
@@ -1387,10 +1880,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSearchQuery,
         isSearchOpen,
         setIsSearchOpen,
+        isSidekickOpen,
+        setIsSidekickOpen,
         isAuthModalOpen,
         setIsAuthModalOpen,
         isBackendSyncing,
-        isSupabaseMode: !isDemoMode && isConfigured,
+        isSupabaseMode: Boolean(!isDemoMode && isConfigured && session?.user && currentWorkspace?.id),
         importLocalDataToWorkspace,
         businessProfile,
         updateBusinessProfile,
@@ -1440,7 +1935,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         aiBrief,
         isGeneratingBrief,
         generateAIBrief,
-        analytics: initialAnalytics,
+        analytics: isDemoMode
+          ? initialAnalytics
+          : computeLiveAnalytics({ customers, conversations, tasks }),
         toasts,
         addToast,
         removeToast

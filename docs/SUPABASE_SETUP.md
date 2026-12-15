@@ -1,12 +1,12 @@
-# NEXORA — Supabase Backend & Database Foundation (Phase 1C)
+# YADAVA One — Supabase Backend & Database Foundation (Phase 1C)
 
-This document provides complete instructions for provisioning, configuring, and verifying the multi-tenant backend architecture for **NEXORA — AI Business Brain**.
+This document provides complete instructions for provisioning, configuring, and verifying the multi-tenant backend architecture for **YADAVA One** (AI-powered CRM & Business Management Platform).
 
 ---
 
 ## 1. Architecture Overview
 
-NEXORA uses a multi-tenant PostgreSQL database hosted on Supabase, secured with Row Level Security (RLS) policies and dedicated service layers in the React frontend.
+YADAVA One uses a multi-tenant PostgreSQL database hosted on Supabase (Project: `YADAVA One`, ID: `civokzioouninzautmgk`, Region: Mumbai, India), secured with Row Level Security (RLS) policies and dedicated service layers in the React frontend.
 
 ```
                     ┌──────────────────────────────┐
@@ -41,9 +41,9 @@ NEXORA uses a multi-tenant PostgreSQL database hosted on Supabase, secured with 
    cp .env.example .env
    ```
 
-2. Add your Supabase project credentials in `.env`:
+2. Add your Supabase project credentials in `.env.local` (do not commit secrets):
    ```env
-   VITE_SUPABASE_URL=https://your-project-id.supabase.co
+   VITE_SUPABASE_URL=https://civokzioouninzautmgk.supabase.co
    VITE_SUPABASE_ANON_KEY=eyJhbGciOi...
    ```
 
@@ -83,7 +83,7 @@ supabase db push
 
 ## 4. Multi-Tenant Security & Row Level Security (RLS)
 
-NEXORA guarantees that no user can read, create, modify, or delete records belonging to another business workspace.
+YADAVA One guarantees that no user can read, create, modify, or delete records belonging to another business workspace.
 
 ### Security Definer Helper Function
 ```sql
@@ -140,7 +140,7 @@ When a new user signs up via `authService.signUp()`:
 
 ## 6. Local Storage Migration Strategy
 
-NEXORA preserves full offline and local demo capabilities:
-- If `.env` is unconfigured or network is unavailable, NEXORA seamlessly operates in **Local Demo Mode** using `localStorage`.
+YADAVA One preserves full offline and local demo capabilities:
+- If `.env.local` is unconfigured or network is unavailable, YADAVA One seamlessly operates in **Local Demo Mode** using `localStorage`.
 - When an operator authenticates into an active Supabase workspace, they can navigate to **Settings -> Database & Cloud Backend** and click **Import Local Records to Workspace**.
 - The `syncService` deduplicates records against existing cloud records (matching by customer email, task title, product SKU, and FAQ question) to prevent duplicate insertion.

@@ -1,5 +1,5 @@
 import type { AIDraftResponse } from '../../types/ai-brain';
-import { isDraftBoundToContext } from './price-badge-helpers';
+import { isDraftBoundToContext, isValidIdentifier } from './price-badge-helpers';
 
 export interface BoundComposerState {
   text: string;
@@ -30,14 +30,7 @@ export type InsertDraftResult =
       reason: 'invalid_draft' | 'context_mismatch';
     };
 
-export function isValidConversationId(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.trim().length > 0 &&
-    value.trim() === value
-  );
-}
+export const isValidConversationId = isValidIdentifier;
 
 /**
  * Binds typed Composer text to a validated conversation ID.

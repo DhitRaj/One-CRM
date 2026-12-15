@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { resolveLiveOperatorName } from '../../context/live-mode-helpers';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
 import type { Channel, CustomerIntent, CustomerStatus } from '../../types';
@@ -11,6 +13,7 @@ interface AddCustomerModalProps {
 
 export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({ isOpen, onClose }) => {
   const { addCustomer } = useApp();
+  const { isDemoMode, user } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -20,30 +23,39 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({ isOpen, onCl
   const [status, setStatus] = useState<CustomerStatus>('lead');
   const [intent, setIntent] = useState<CustomerIntent>('high');
   const [tagInput, setTagInput] = useState('New Inquiry, Priority');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSubmitting) return;
 
-    addCustomer({
-      name,
-      email: email || `${name.toLowerCase().replace(/\s+/g, '.')}@client.com`,
-      phone: phone || '+1 (555) 000-0000',
-      avatar: `https://images.unsplash.com/photo-${1500000000000 + Math.floor(Math.random() * 90000000)}?w=150&auto=format&fit=crop&q=80`,
-      company: company || undefined,
-      sourceChannel: channel,
-      status,
-      intent,
-      assignedTo: 'Alex Morgan',
-      tags: tagInput.split(',').map((t) => t.trim()).filter(Boolean)
-    });
+    setIsSubmitting(true);
+    try {
+      const created = await addCustomer({
+        name,
+        email: email || `${name.toLowerCase().replace(/\s+/g, '.')}@client.com`,
+        phone: phone || '+1 (555) 000-0000',
+        avatar: isDemoMode
+          ? `https://images.unsplash.com/photo-${1500000000000 + Math.floor(Math.random() * 90000000)}?w=150&auto=format&fit=crop&q=80`
+          : '',
+        company: company || undefined,
+        sourceChannel: channel,
+        status,
+        intent,
+        assignedTo: resolveLiveOperatorName({ isDemoMode, user }),
+        tags: tagInput.split(',').map((t) => t.trim()).filter(Boolean)
+      });
 
-    // Reset
-    setName('');
-    setEmail('');
-    setPhone('');
-    setCompany('');
-    onClose();
+      if (created) {
+        setName('');
+        setEmail('');
+        setPhone('');
+        setCompany('');
+        onClose();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -51,7 +63,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({ isOpen, onCl
       isOpen={isOpen}
       onClose={onClose}
       title="Create New Customer Record"
-      subtitle="Add customer to the NEXORA omnichannel intelligence workspace"
+      subtitle="Add customer to the YADAVA One workspace"
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -159,11 +171,11 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({ isOpen, onCl
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
-          <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+          <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={isSubmitting}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" variant="primary">
-            Create Customer
+          <Button type="submit" size="sm" variant="primary" disabled={isSubmitting}>
+            {isSubmitting ? 'Creating...' : 'Create Customer'}
           </Button>
         </div>
       </form>

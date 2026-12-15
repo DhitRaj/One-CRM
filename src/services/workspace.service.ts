@@ -65,28 +65,39 @@ export const workspaceService = {
     if (!isSupabaseConfigured()) {
       return { data: null, error: new Error('Supabase not configured') };
     }
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      return { data: null, error: new Error('Workspace name is required.') };
+    }
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('User not authenticated');
 
-      const finalSlug = slug || `${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Math.random().toString(36).substring(2, 6)}`;
+      const finalSlug = slug || `${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Math.random().toString(36).substring(2, 6)}`;
 
-      // 1. Insert Workspace
-      const { data: ws, error: wsError } = await supabase
+      // 1. Insert Workspace without .select() so the AFTER INSERT trigger ('on_workspace_created')
+      // provisions workspace_members before SELECT RLS (is_workspace_member) is evaluated.
+      const { error: insertError } = await supabase
         .from('workspaces')
         .insert({
-          name,
+          name: trimmedName,
           slug: finalSlug,
           created_by: user.id
-        })
-        .select()
+        });
+
+      if (insertError) throw insertError;
+
+      // 2. Fetch the newly created workspace now that workspace_members exists
+      const { data: ws, error: selectError } = await supabase
+        .from('workspaces')
+        .select('*')
+        .eq('slug', finalSlug)
+        .eq('created_by', user.id)
         .single();
 
-      if (wsError) throw wsError;
-
-      // The database trigger 'on_workspace_created' automatically assigns the user as owner
-      // in public.workspace_members and initializes public.business_settings safely.
+      if (selectError) throw selectError;
+      if (!ws) throw new Error('Workspace was created but could not be loaded.');
 
       return {
         data: {
@@ -154,12 +165,23 @@ export const workspaceService = {
       if (updates.website !== undefined) payload.website = updates.website;
       if (updates.timeZone !== undefined) payload.timezone = updates.timeZone;
 
-      const { error } = await supabase
+      if (Object.keys(payload).length === 0) {
+        return { error: new Error('No business settings fields provided to update.') };
+      }
+
+      const { data, error } = await supabase
         .from('business_settings')
         .update(payload)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) return { error };
+      if (!data) {
+        return { error: new Error('Business settings record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }

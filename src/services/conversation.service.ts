@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { DEFAULT_AVATAR_URL } from '../lib/env';
 import type { Conversation, Message, ConversationStatus, PriorityLevel } from '../types';
 
 export const conversationService = {
@@ -51,7 +52,7 @@ export const conversationService = {
         id: c.id,
         customerId: c.customer_id || '',
         customerName: c.customer_name,
-        customerAvatar: c.customer_avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+        customerAvatar: c.customer_avatar || DEFAULT_AVATAR_URL,
         customerPhone: c.customer_phone,
         customerEmail: c.customer_email,
         channel: c.channel,

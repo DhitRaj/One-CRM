@@ -1,20 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { 
-  Search, 
-  Send, 
-  Sparkles, 
-  RotateCcw, 
-  User, 
-  Paperclip, 
-  X, 
-  Plus, 
+import { resolveLiveOperatorName } from '../../context/live-mode-helpers';
+import {
+  Search,
+  Send,
+  Sparkles,
+  RotateCcw,
+  User,
+  X,
+  Plus,
   ExternalLink,
   ArrowLeft,
-  Volume2,
-  Play,
-  Pause,
+  Phone,
   AlertTriangle,
   Tag,
   ShieldCheck,
@@ -42,6 +40,7 @@ import {
 import {
   INITIAL_AI_GENERATION_STATE,
   finishGeneration,
+  hasValidCustomerMessage,
   invalidateGeneration,
   shouldApplyGenerationResult,
   startGeneration,
@@ -75,10 +74,10 @@ import {
 } from './customer-panel-helpers';
 
 export const InboxView: React.FC = () => {
-  const { currentWorkspace, isDemoMode } = useAuth();
-  const { 
-    conversations, 
-    activeConversationId, 
+  const { user, currentWorkspace, isDemoMode } = useAuth();
+  const {
+    conversations,
+    activeConversationId,
     setActiveConversationId,
     sendMessage,
     generateAIDraft,
@@ -99,7 +98,7 @@ export const InboxView: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'needs_attention' | 'ai_handled' | 'human_required'>('all');
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
-  
+
   // Mobile navigation state
   const [mobileView, setMobileView] = useState<'list' | 'thread'>('list');
 
@@ -123,6 +122,7 @@ export const InboxView: React.FC = () => {
     conversations,
     activeConversationId
   );
+  const hasCustomerMessage = hasValidCustomerMessage(activeConv?.messages);
   const activeCustomer = customers.find((c) => c.id === activeConv?.customerId);
   const replyText =
     resolvedConversationId && composerState.conversationId === resolvedConversationId
@@ -173,9 +173,6 @@ export const InboxView: React.FC = () => {
     products,
   });
 
-  // Audio simulation state
-  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
-
   // Note state in right panel (context-bound)
   const [noteState, setNoteState] = useState<BoundPanelNoteState>(EMPTY_PANEL_NOTE_STATE);
   const noteSubmissionLockRef = useRef<PanelSubmissionLock>(createPanelSubmissionLock());
@@ -197,8 +194,8 @@ export const InboxView: React.FC = () => {
     panelContextKey && noteState.contextKey === panelContextKey ? noteState.text : '';
   const isNoteSubmitting = Boolean(
     panelContextKey &&
-      noteState.contextKey === panelContextKey &&
-      noteState.submittingRequestId !== null
+    noteState.contextKey === panelContextKey &&
+    noteState.submittingRequestId !== null
   );
   const quickTaskTitle =
     panelContextKey && quickTaskState.contextKey === panelContextKey
@@ -209,8 +206,8 @@ export const InboxView: React.FC = () => {
   );
   const isSavingQuickTask = Boolean(
     panelContextKey &&
-      quickTaskState.contextKey === panelContextKey &&
-      quickTaskState.submittingRequestId !== null
+    quickTaskState.contextKey === panelContextKey &&
+    quickTaskState.submittingRequestId !== null
   );
 
   useEffect(() => {
@@ -273,7 +270,7 @@ export const InboxView: React.FC = () => {
   };
 
   const handleGenerateSuggestion = async (tone = replyTone) => {
-    if (!activeConv || !currentWorkspace?.id) return;
+    if (!activeConv || !currentWorkspace?.id || !hasValidCustomerMessage(activeConv.messages)) return;
     const targetConvId = activeConv.id;
     const targetWorkspaceId = currentWorkspace.id;
     const targetIsDemoMode = isDemoMode;
@@ -304,7 +301,7 @@ export const InboxView: React.FC = () => {
         setAiDraftResult(draft);
       } else {
         console.info(
-          `[NEXORA AI] Discarded stale AI draft: activeReq=${generationLifecycleRef.current.activeRequestId}, reqId=${currentRequestId}`
+          `[YADAVA One AI] Discarded stale AI draft: activeReq=${generationLifecycleRef.current.activeRequestId}, reqId=${currentRequestId}`
         );
       }
     } catch (err) {
@@ -379,7 +376,7 @@ export const InboxView: React.FC = () => {
         priority: st.priority,
         dueDate: st.dueDate || '',
         status: 'pending',
-        assignedUser: 'Alex Morgan',
+        assignedUser: resolveLiveOperatorName({ isDemoMode, user }),
         conversationId: targetConv.id
       });
       if (newTask) {
@@ -523,7 +520,7 @@ export const InboxView: React.FC = () => {
         priority: targetConv.priority,
         dueDate: new Date().toISOString().split('T')[0],
         status: 'pending',
-        assignedUser: 'Alex Morgan',
+        assignedUser: resolveLiveOperatorName({ isDemoMode, user }),
         conversationId: targetConv.id
       });
       succeeded = Boolean(created);
@@ -548,26 +545,12 @@ export const InboxView: React.FC = () => {
     }
   };
 
-  const toggleAudioPlay = (msgId: string) => {
-    if (playingAudioId === msgId) {
-      setPlayingAudioId(null);
-    } else {
-      setPlayingAudioId(msgId);
-      addToast({
-        title: 'Voice Audio Log (Simulation)',
-        description: 'Playing synthesized recording audio stream...',
-        type: 'info'
-      });
-    }
-  };
-
   return (
     <div className="flex h-full w-full overflow-hidden bg-white relative">
       {/* COLUMN 1: Conversation List & Filters (320px) */}
-      <div 
-        className={`w-full md:w-80 lg:w-88 border-r border-[#E5E7EB] flex flex-col h-full bg-[#F8FAFC] shrink-0 ${
-          mobileView === 'thread' ? 'hidden md:flex' : 'flex'
-        }`}
+      <div
+        className={`w-full md:w-80 lg:w-88 border-r border-[#E5E7EB] flex flex-col h-full bg-[#F8FAFC] shrink-0 ${mobileView === 'thread' ? 'hidden md:flex' : 'flex'
+          }`}
       >
         {/* Search & Channel Selector */}
         <div className="p-3 border-b border-[#E5E7EB] bg-white space-y-2.5">
@@ -614,11 +597,10 @@ export const InboxView: React.FC = () => {
               <button
                 key={f.id}
                 onClick={() => setFilter(f.id)}
-                className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
-                  filter === f.id
-                    ? 'bg-[#172033] text-white shadow-2xs'
-                    : 'bg-white border border-[#E5E7EB] text-[#667085] hover:text-[#172033]'
-                }`}
+                className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${filter === f.id
+                  ? 'bg-[#172033] text-white shadow-2xs'
+                  : 'bg-white border border-[#E5E7EB] text-[#667085] hover:text-[#172033]'
+                  }`}
               >
                 {f.label}
               </button>
@@ -651,9 +633,8 @@ export const InboxView: React.FC = () => {
                     setComposerState(EMPTY_COMPOSER_STATE);
                     setMobileView('thread');
                   }}
-                  className={`p-3.5 transition-colors cursor-pointer relative ${
-                    isSelected ? 'bg-white shadow-xs' : 'hover:bg-white/80'
-                  }`}
+                  className={`p-3.5 transition-colors cursor-pointer relative ${isSelected ? 'bg-white shadow-xs' : 'hover:bg-white/80'
+                    }`}
                 >
                   {/* Left Active Line */}
                   {isSelected && (
@@ -701,10 +682,9 @@ export const InboxView: React.FC = () => {
       </div>
 
       {/* COLUMN 2: Conversation Thread & AI Composer (Flex 1) */}
-      <div 
-        className={`flex-1 flex flex-col h-full bg-white min-w-0 ${
-          mobileView === 'list' ? 'hidden md:flex' : 'flex'
-        }`}
+      <div
+        className={`flex-1 flex flex-col h-full bg-white min-w-0 ${mobileView === 'list' ? 'hidden md:flex' : 'flex'
+          }`}
       >
         {activeConv ? (
           <>
@@ -771,11 +751,10 @@ export const InboxView: React.FC = () => {
                 {/* Toggle Right Panel */}
                 <button
                   onClick={() => setShowRightPanel(!showRightPanel)}
-                  className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${
-                    showRightPanel
-                      ? 'bg-slate-100 text-[#172033] border-slate-300'
-                      : 'bg-white text-slate-500 border-[#E5E7EB] hover:bg-slate-50'
-                  }`}
+                  className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition-colors cursor-pointer ${showRightPanel
+                    ? 'bg-slate-100 text-[#172033] border-slate-300'
+                    : 'bg-white text-slate-500 border-[#E5E7EB] hover:bg-slate-50'
+                    }`}
                   title="Toggle Customer Intelligence Panel"
                   aria-label="Toggle Customer Intel Panel"
                 >
@@ -801,50 +780,29 @@ export const InboxView: React.FC = () => {
                 const isHuman = msg.sender === 'human';
 
                 if (msg.isCallAudio) {
-                  const isPlaying = playingAudioId === msg.id;
-
                   return (
                     <div key={msg.id} className="max-w-xl mx-auto p-4 rounded-xl border border-amber-200 bg-amber-50/70 shadow-2xs space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => toggleAudioPlay(msg.id)}
-                            className="p-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors shadow-2xs flex items-center justify-center"
-                            aria-label={isPlaying ? 'Pause call recording' : 'Play call recording'}
-                          >
-                            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                          </button>
+                          <div className="p-2 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <Phone className="w-3.5 h-3.5" />
+                          </div>
                           <div>
-                            <span className="text-xs font-bold text-amber-900 block">Inbound Voice Call Audio Recording</span>
-                            <span className="text-[10px] text-amber-700">Audio Telephony Stream (Demo)</span>
+                            <span className="text-xs font-bold text-amber-900 block">Inbound Voice Call Transcript</span>
+                            <span className="text-[10px] text-amber-700">Call Record</span>
                           </div>
                         </div>
-                        <span className="text-[11px] font-mono text-amber-800 font-semibold bg-white/60 px-2 py-0.5 rounded border border-amber-200">
-                          {msg.callDuration || '03:42'}
-                        </span>
-                      </div>
-
-                      {/* Animated Audio Waveform Bar */}
-                      <div className="flex items-center gap-1 px-3 py-1.5 bg-white/80 rounded-lg border border-amber-200">
-                        <Volume2 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <div className="flex-1 flex items-center gap-0.5 h-4">
-                          {[40, 70, 30, 90, 60, 45, 80, 100, 35, 75, 50, 95, 60, 85, 40, 70, 50, 65, 30, 80].map((h, i) => (
-                            <div
-                              key={i}
-                              style={{ height: `${isPlaying ? Math.max(20, Math.round(h * Math.random())) : h}%` }}
-                              className={`flex-1 rounded-full transition-all duration-200 ${
-                                isPlaying ? 'bg-amber-600 animate-pulse' : 'bg-amber-300'
-                              }`}
-                            />
-                          ))}
-                        </div>
+                        {msg.callDuration && (
+                          <span className="text-[11px] font-mono text-amber-800 font-semibold bg-white/60 px-2 py-0.5 rounded border border-amber-200">
+                            {msg.callDuration}
+                          </span>
+                        )}
                       </div>
 
                       <p className="text-xs text-amber-950 leading-relaxed font-normal bg-white/70 p-3 rounded-lg border border-amber-100">
                         {msg.text}
                       </p>
-                      <div className="flex items-center justify-between text-[10px] text-amber-700 pt-1">
-                        <span>Phase 5 Voice Transcriber Engine (Mock Simulation)</span>
+                      <div className="flex items-center justify-end text-[10px] text-amber-700 pt-1">
                         <span>{msg.timestamp}</span>
                       </div>
                     </div>
@@ -869,7 +827,7 @@ export const InboxView: React.FC = () => {
                       {isAI && (
                         <span className="text-[#635BFF] font-semibold flex items-center gap-1">
                           <Sparkles className="w-3 h-3" />
-                          NEXORA AI Brain
+                          YADAVA One AI
                         </span>
                       )}
                       {isCustomer && <span>{msg.senderName}</span>}
@@ -879,13 +837,12 @@ export const InboxView: React.FC = () => {
                     </div>
 
                     <div
-                      className={`max-w-lg rounded-2xl p-3.5 text-xs leading-relaxed shadow-2xs ${
-                        isHuman
-                          ? 'bg-[#635BFF] text-white rounded-tr-xs'
-                          : isAI
+                      className={`max-w-lg rounded-2xl p-3.5 text-xs leading-relaxed shadow-2xs ${isHuman
+                        ? 'bg-[#635BFF] text-white rounded-tr-xs'
+                        : isAI
                           ? 'bg-white border border-indigo-200 text-slate-800 rounded-tl-xs shadow-xs'
                           : 'bg-white border border-[#E5E7EB] text-[#172033] rounded-tl-xs'
-                      }`}
+                        }`}
                     >
                       {msg.text}
                     </div>
@@ -907,22 +864,36 @@ export const InboxView: React.FC = () => {
                     </div>
 
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-[#635BFF] font-medium border border-indigo-200">
-                      Grounded Demo Engine (Offline)
+                      {aiDraftResult.telemetry.mode === 'live_llm'
+                        ? 'Live AI Engine'
+                        : 'Grounded Demo Engine (Offline)'}
                     </span>
 
                     <IntentBadge intent={aiDraftResult.detectedIntent} />
 
-                    <span className="text-[10px] text-slate-500 font-medium" title="Heuristic rule-matching confidence weight">
-                      Intent confidence: {Math.round(aiDraftResult.intentConfidence * 100)}% (heuristic)
+                    <span
+                      className="text-[10px] text-slate-500 font-medium"
+                      title={
+                        aiDraftResult.telemetry.mode === 'live_llm'
+                          ? 'Model-reported intent confidence'
+                          : 'Heuristic rule-matching confidence weight'
+                      }
+                    >
+                      Intent confidence: {Math.round(aiDraftResult.intentConfidence * 100)}%
+                      {aiDraftResult.telemetry.mode === 'demo_grounded' ? ' (heuristic)' : ''}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleGenerateSuggestion(replyTone)}
-                      disabled={isSuggesting}
+                      disabled={isSuggesting || !hasCustomerMessage}
                       className="text-[11px] text-[#667085] hover:text-[#635BFF] flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      title="Regenerate draft with current context"
+                      title={
+                        !hasCustomerMessage
+                          ? 'Add a customer message to generate an AI reply.'
+                          : 'Regenerate draft with current context'
+                      }
                     >
                       <RotateCcw className={`w-3 h-3 ${isSuggesting ? 'animate-spin' : ''}`} />
                       Regenerate
@@ -959,54 +930,54 @@ export const InboxView: React.FC = () => {
                 {(groundedProductBadges.length > 0 ||
                   aiDraftResult.groundedSources.matchedPolicySlugs.length > 0 ||
                   aiDraftResult.groundedSources.matchedFaqQuestions.length > 0) && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mr-1">
-                      Grounded Context:
-                    </span>
-
-                    {groundedProductBadges.map((badge) => (
-                      <span
-                        key={badge.productName}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
-                      >
-                        <Tag className="w-2.5 h-2.5" />
-                        <span>Catalog Product: {badge.productName}</span>
-                        {(badge.formattedPrice || badge.availabilityLabel) && (
-                          <span className="text-emerald-800 font-semibold">
-                            (
-                            {badge.formattedPrice && badge.availabilityLabel
-                              ? `${badge.formattedPrice} • ${badge.availabilityLabel}`
-                              : badge.formattedPrice || badge.availabilityLabel}
-                            )
-                          </span>
-                        )}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mr-1">
+                        Grounded Context:
                       </span>
-                    ))}
 
-                    {aiDraftResult.groundedSources.matchedPolicySlugs.map((slug) => {
-                      const catalogPolicy = policies.find((p) => p.slug === slug);
-                      return (
+                      {groundedProductBadges.map((badge) => (
                         <span
-                          key={slug}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-medium"
+                          key={badge.productName}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
                         >
-                          <ShieldCheck className="w-2.5 h-2.5" />
-                          <span>Policy: {catalogPolicy?.title || slug}</span>
+                          <Tag className="w-2.5 h-2.5" />
+                          <span>Catalog Product: {badge.productName}</span>
+                          {(badge.formattedPrice || badge.availabilityLabel) && (
+                            <span className="text-emerald-800 font-semibold">
+                              (
+                              {badge.formattedPrice && badge.availabilityLabel
+                                ? `${badge.formattedPrice} • ${badge.availabilityLabel}`
+                                : badge.formattedPrice || badge.availabilityLabel}
+                              )
+                            </span>
+                          )}
                         </span>
-                      );
-                    })}
+                      ))}
 
-                    {aiDraftResult.groundedSources.matchedFaqQuestions.map((q, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-medium"
-                      >
-                        <FileText className="w-2.5 h-2.5" />
-                        <span className="truncate max-w-[200px]" title={q}>Matched FAQ: {q}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
+                      {aiDraftResult.groundedSources.matchedPolicySlugs.map((slug) => {
+                        const catalogPolicy = policies.find((p) => p.slug === slug);
+                        return (
+                          <span
+                            key={slug}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-medium"
+                          >
+                            <ShieldCheck className="w-2.5 h-2.5" />
+                            <span>Policy: {catalogPolicy?.title || slug}</span>
+                          </span>
+                        );
+                      })}
+
+                      {aiDraftResult.groundedSources.matchedFaqQuestions.map((q, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-medium"
+                        >
+                          <FileText className="w-2.5 h-2.5" />
+                          <span className="truncate max-w-[200px]" title={q}>Matched FAQ: {q}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                 {/* Actionable Suggested Tasks */}
                 {aiDraftResult.suggestedTasks.length > 0 && (
@@ -1106,7 +1077,12 @@ export const InboxView: React.FC = () => {
                     size="sm"
                     variant="subtle"
                     loading={isSuggesting}
-                    disabled={isSuggesting}
+                    disabled={isSuggesting || !hasCustomerMessage}
+                    title={
+                      !hasCustomerMessage
+                        ? 'Add a customer message to generate an AI reply.'
+                        : undefined
+                    }
                     onClick={() => handleGenerateSuggestion(replyTone)}
                     icon={<Sparkles className="w-3 h-3" />}
                   >
@@ -1118,16 +1094,20 @@ export const InboxView: React.FC = () => {
                     {(['professional', 'friendly', 'concise'] as const).map((tone) => (
                       <button
                         key={tone}
-                        disabled={isSuggesting}
+                        disabled={isSuggesting || !hasCustomerMessage}
+                        title={
+                          !hasCustomerMessage
+                            ? 'Add a customer message to generate an AI reply.'
+                            : undefined
+                        }
                         onClick={() => {
                           setReplyTone(tone);
                           if (aiDraftResult) handleGenerateSuggestion(tone);
                         }}
-                        className={`px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          replyTone === tone
-                            ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
-                            : 'text-[#667085] hover:text-[#172033]'
-                        }`}
+                        className={`px-2 py-0.5 rounded capitalize font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${replyTone === tone
+                          ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
+                          : 'text-[#667085] hover:text-[#172033]'
+                          }`}
                       >
                         {tone}
                       </button>
@@ -1155,17 +1135,7 @@ export const InboxView: React.FC = () => {
                     placeholder={`Reply to ${activeConv.customerName} via ${activeConv.channel.toUpperCase()}...`}
                     className="w-full p-2.5 text-xs text-[#172033] placeholder:text-slate-400 outline-none resize-none bg-white"
                   />
-                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-50/50 border-t border-slate-100">
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <button 
-                        type="button" 
-                        onClick={() => addToast({ title: 'Attachment (Demo)', description: 'Attachments will be enabled in Phase 2.', type: 'info' })}
-                        className="hover:text-slate-600 cursor-pointer"
-                        aria-label="Add attachment"
-                      >
-                        <Paperclip className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                  <div className="flex items-center justify-end px-2.5 py-1.5 bg-slate-50/50 border-t border-slate-100">
                     <span className="text-[10px] text-slate-400">{replyText.length} chars</span>
                   </div>
                 </div>

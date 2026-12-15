@@ -69,7 +69,7 @@ export const composeDraftAndTasks = (params: ComposeDraftParams): ComposedDraftO
 
   const customerName = request.customerName || 'Customer';
   const customerFirstName = customerName.split(' ')[0] || 'there';
-  const businessName = request.knowledgeContext.businessProfile?.name || 'NEXORA';
+  const businessName = request.knowledgeContext.businessProfile?.name || 'YADAVA One';
 
   let requiresHumanHandoff = false;
   let handoffReason: string | undefined;

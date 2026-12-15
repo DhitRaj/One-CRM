@@ -153,14 +153,10 @@ export interface AIDraftResponse {
     latencyMs: number;
     mode: 'live_llm' | 'demo_grounded';
     model?: string;
+    usage?: {
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+    };
   };
-}
-
-// ============================================================================
-// 6. AI ERROR & FALLBACK STATE
-// ============================================================================
-export interface AIFallbackResponse extends AIDraftResponse {
-  isFallback: true;
-  errorCode: 'TIMEOUT' | 'PROVIDER_ERROR' | 'VALIDATION_FAILED' | 'CIRCUIT_OPEN';
-  errorMessage: string;
 }

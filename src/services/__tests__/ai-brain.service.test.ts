@@ -6,7 +6,7 @@ import {
   initialPolicies,
   initialBusinessProfile,
   initialAIInstructions
-} from '../../data/mockData';
+} from './fixtures/ai-brain.fixtures';
 import type { AIDraftRequest, AIDraftResponse } from '../../types/ai-brain';
 
 function buildRequest(
@@ -344,15 +344,15 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
 
   describe('G. Product Grounding & Ambiguity', () => {
     it('matches exact product name from catalog fixtures', async () => {
-      const res = await generate('Tell me about Nexora Audio Pod Pro.');
+      const res = await generate('Tell me about Yadava Audio Pod Pro.');
 
-      expect(res.groundedSources.matchedProductNames).toContain('Nexora Audio Pod Pro');
+      expect(res.groundedSources.matchedProductNames).toContain('Yadava Audio Pod Pro');
     });
 
     it('identifies a unique product from a grounded category term', async () => {
       const res = await generate('What acoustic pod options do you offer?');
 
-      expect(res.groundedSources.matchedProductNames).toContain('Nexora Audio Pod Pro');
+      expect(res.groundedSources.matchedProductNames).toContain('Yadava Audio Pod Pro');
     });
 
     it('preserves multiple product references in a single query', async () => {
@@ -400,7 +400,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
 
   describe('I. Human Handoff & Task Boundaries', () => {
     it('creates a high-priority resolve_complaint task and handoff for complaints without claiming resolution', async () => {
-      const res = await generate('My Nexora Audio Pod Pro arrived defective and fan is broken.');
+      const res = await generate('My Yadava Audio Pod Pro arrived defective and fan is broken.');
 
       expect(res.requiresHumanHandoff).toBe(true);
       const task = res.suggestedTasks.find((t) => t.type === 'resolve_complaint');
@@ -656,7 +656,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'human',
-            text: 'We have Nexora Audio Pod Pro and OmniSensor Matrix Ultra.',
+            text: 'We have Yadava Audio Pod Pro and OmniSensor Matrix Ultra.',
             timestamp: '2026-11-26T11:59:00.000Z'
           },
           {
@@ -668,7 +668,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
       });
 
       expect(res.groundedSources.matchedProductNames).toContain('OmniSensor Matrix Ultra');
-      expect(res.groundedSources.matchedProductNames).not.toContain('Nexora Audio Pod Pro');
+      expect(res.groundedSources.matchedProductNames).not.toContain('Yadava Audio Pod Pro');
       expect(res.replyText).toMatch(/BACnet/i);
     });
 
@@ -677,7 +677,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'human',
-            text: 'We offer Nexora Audio Pod Pro and Gateway Controller Pro v3.',
+            text: 'We offer Yadava Audio Pod Pro and Gateway Controller Pro v3.',
             timestamp: '2026-11-26T11:59:00.000Z'
           },
           {
@@ -690,7 +690,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
 
       expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
       expect(res.replyText).toMatch(/Did you mean|which/i);
-      expect(res.replyText).toMatch(/Nexora Audio Pod Pro/);
+      expect(res.replyText).toMatch(/Yadava Audio Pod Pro/);
       expect(res.replyText).toMatch(/Gateway Controller Pro v3/);
     });
 
@@ -766,12 +766,12 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'customer',
-            text: 'Tell me about Nexora Audio Pod Pro.',
+            text: 'Tell me about Yadava Audio Pod Pro.',
             timestamp: '2026-11-26T11:55:00.000Z'
           },
           {
             sender: 'human',
-            text: 'Nexora Audio Pod Pro is available for immediate onboarding.',
+            text: 'Yadava Audio Pod Pro is available for immediate onboarding.',
             timestamp: '2026-11-26T11:56:00.000Z'
           },
           {
@@ -802,12 +802,12 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'customer',
-            text: 'Tell me about Nexora Audio Pod Pro.',
+            text: 'Tell me about Yadava Audio Pod Pro.',
             timestamp: '2026-11-26T11:58:00.000Z'
           },
           {
             sender: 'human',
-            text: 'Nexora Audio Pod Pro is in stock.',
+            text: 'Yadava Audio Pod Pro is in stock.',
             timestamp: '2026-11-26T11:59:00.000Z'
           },
           {
@@ -829,7 +829,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'human',
-            text: 'We have Nexora Audio Pod Pro and OmniSensor Matrix Ultra.',
+            text: 'We have Yadava Audio Pod Pro and OmniSensor Matrix Ultra.',
             timestamp: '2026-11-26T11:59:00.000Z'
           },
           {
@@ -843,16 +843,16 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
       expect(res.groundedSources.matchedProductNames).toEqual([]);
       expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
       expect(res.replyText).toMatch(/Did you mean|clarify|which/i);
-      expect(res.replyText).toMatch(/Nexora Audio Pod Pro/);
+      expect(res.replyText).toMatch(/Yadava Audio Pod Pro/);
       expect(res.replyText).toMatch(/OmniSensor Matrix Ultra/);
     });
   });
 
   describe('O. Capability Question Factual Grounding (1D.10.2)', () => {
     it('states compatibility is not confirmed when BACnet is absent from product features, with no unsolicited price or feature dump', async () => {
-      const res = await generate('Does Nexora Audio Pod Pro support BACnet?');
+      const res = await generate('Does Yadava Audio Pod Pro support BACnet?');
 
-      expect(res.groundedSources.matchedProductNames).toEqual(['Nexora Audio Pod Pro']);
+      expect(res.groundedSources.matchedProductNames).toEqual(['Yadava Audio Pod Pro']);
       expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
       expect(res.replyText).toMatch(/not confirmed/i);
       expect(res.replyText).toMatch(/BACnet/i);
@@ -876,7 +876,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         ...initialProducts[0],
         description: 'Acoustic pod. Does not support BACnet integration.'
       };
-      const res = await generate('Does Nexora Audio Pod Pro support BACnet?', {
+      const res = await generate('Does Yadava Audio Pod Pro support BACnet?', {
         knowledgeContext: {
           products: [productWithExplicitNegative],
           faqs: initialFAQs,
@@ -886,7 +886,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         }
       });
 
-      expect(res.groundedSources.matchedProductNames).toEqual(['Nexora Audio Pod Pro']);
+      expect(res.groundedSources.matchedProductNames).toEqual(['Yadava Audio Pod Pro']);
       expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
       expect(res.replyText).toMatch(/not supported/i);
       expect(res.replyText).not.toMatch(/not confirmed/i);
@@ -905,7 +905,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'human',
-            text: 'We offer Nexora Audio Pod Pro and Gateway Controller Pro v3.',
+            text: 'We offer Yadava Audio Pod Pro and Gateway Controller Pro v3.',
             timestamp: '2026-11-26T11:59:00.000Z'
           },
           {
@@ -926,12 +926,12 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         recentMessages: [
           {
             sender: 'customer',
-            text: 'Tell me about Nexora Audio Pod Pro.',
+            text: 'Tell me about Yadava Audio Pod Pro.',
             timestamp: '2026-11-26T11:58:00.000Z'
           },
           {
             sender: 'human',
-            text: 'Nexora Audio Pod Pro is in stock for immediate onboarding.',
+            text: 'Yadava Audio Pod Pro is in stock for immediate onboarding.',
             timestamp: '2026-11-26T11:59:00.000Z'
           },
           {
@@ -942,7 +942,7 @@ describe('aiBrainService.generateDraft — Regression Suite', () => {
         ]
       });
 
-      expect(res.groundedSources.matchedProductNames).toEqual(['Nexora Audio Pod Pro']);
+      expect(res.groundedSources.matchedProductNames).toEqual(['Yadava Audio Pod Pro']);
       expect(res.groundedSources.verifiedPricesQuoted).toEqual([]);
       expect(res.replyText).toMatch(/not confirmed/i);
       expect(res.replyText).not.toContain('8490');

@@ -1,21 +1,12 @@
 import type { Task } from '../../types';
 import type { AISuggestedTask } from '../../types/ai-brain';
-import { CANONICAL_DEMO_WORKSPACE_ID } from './price-badge-helpers';
+import { CANONICAL_DEMO_WORKSPACE_ID, isValidIdentifier } from './price-badge-helpers';
 
 export interface SuggestedTaskIdentityParams {
   isDemoMode: boolean;
   workspaceId: string | null | undefined;
   conversationId: string | null | undefined;
   task: Pick<AISuggestedTask, 'title' | 'type'> | null | undefined;
-}
-
-function isValidIdentifier(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.trim().length > 0 &&
-    value.trim() === value
-  );
 }
 
 /**

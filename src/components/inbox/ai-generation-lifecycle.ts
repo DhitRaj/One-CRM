@@ -106,3 +106,14 @@ export function shouldApplyGenerationResult(params: {
     isDemoMode: currentIsDemoMode,
   });
 }
+
+export function hasValidCustomerMessage(
+  messages: ReadonlyArray<{ sender?: string; text?: string }> | null | undefined
+): boolean {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return false;
+  }
+  return messages.some(
+    (m) => m?.sender === 'customer' && typeof m.text === 'string' && m.text.trim().length > 0
+  );
+}

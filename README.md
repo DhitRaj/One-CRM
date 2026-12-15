@@ -1,7 +1,7 @@
-# NEXORA — AI Business Brain
-> **One intelligence. Every channel. Every customer remembered. Every important action tracked.**
+# YADAVA One
+> **Customer relationships. Conversations. Business. All in one.**
 
-NEXORA is a SaaS business operating system designed to unify customer communication across **WhatsApp, Phone Calls, Instagram, Facebook, Website Chat, and Email** into a centralized, persistent intelligence layer.
+**YADAVA One** (by YADAVA) is an AI-powered CRM & Business Management Platform designed to unify customer communication across **WhatsApp, Phone Calls, Instagram, Facebook, Website Chat, and Email** into a centralized, persistent intelligence layer.
 
 This repository contains **Phase 1: Business Brain**.
 

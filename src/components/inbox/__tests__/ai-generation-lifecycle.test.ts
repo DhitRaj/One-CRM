@@ -5,6 +5,7 @@ import { resolveActiveConversation } from '../active-conversation-helpers';
 import {
   INITIAL_AI_GENERATION_STATE,
   finishGeneration,
+  hasValidCustomerMessage,
   invalidateGeneration,
   shouldApplyGenerationResult,
   startGeneration,
@@ -264,5 +265,19 @@ describe('Inbox AI generation lifecycle helpers', () => {
         draft: makeDraft({ conversationId: 'conv-fallback' }),
       })
     ).toBe(false);
+  });
+
+  it('10. empty-thread guard requires at least one non-empty customer message', () => {
+    expect(hasValidCustomerMessage(null)).toBe(false);
+    expect(hasValidCustomerMessage(undefined)).toBe(false);
+    expect(hasValidCustomerMessage([])).toBe(false);
+    expect(hasValidCustomerMessage([{ sender: 'agent', text: 'Hello!' }])).toBe(false);
+    expect(hasValidCustomerMessage([{ sender: 'customer', text: '   \n\t ' }])).toBe(false);
+    expect(
+      hasValidCustomerMessage([
+        { sender: 'agent', text: 'Welcome!' },
+        { sender: 'customer', text: 'What is the price of Audio Pod Pro?' },
+      ])
+    ).toBe(true);
   });
 });

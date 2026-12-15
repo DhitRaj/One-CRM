@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { 
-  Building2, 
-  Share2, 
-  Users, 
-  Sliders, 
-  Bell, 
-  Shield, 
-  MessageSquare, 
-  Phone, 
-  Globe, 
-  Mail, 
-  Key, 
-  Smartphone,
+import {
+  Building2,
+  Share2,
+  Users,
+  Sliders,
+  Bell,
+  Shield,
+  MessageSquare,
+  Phone,
+  Globe,
+  Mail,
   Database,
   Cloud,
   CheckCircle2,
@@ -30,9 +28,9 @@ import { getSupabaseConfigStatus } from '../../lib/supabase';
 import { syncService } from '../../services/sync.service';
 
 export const SettingsView: React.FC = () => {
-  const { 
-    businessProfile, 
-    updateBusinessProfile, 
+  const {
+    businessProfile,
+    updateBusinessProfile,
     addToast,
     importLocalDataToWorkspace,
     isBackendSyncing,
@@ -41,10 +39,10 @@ export const SettingsView: React.FC = () => {
 
   const {
     user,
-    currentWorkspace,
     role,
     isConfigured,
-    isDemoMode
+    isDemoMode,
+    authDisplay
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'channels' | 'workspace' | 'team' | 'ai' | 'notifications' | 'security' | 'database'>('channels');
@@ -68,9 +66,9 @@ export const SettingsView: React.FC = () => {
       description: 'Official Meta Cloud API for customer messaging, order status alerts, and automated catalog sharing.',
       icon: <MessageSquare className="w-5 h-5 text-emerald-600" />,
       color: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      status: 'Demo - Not connected',
+      status: isDemoMode ? 'Demo - Not connected' : 'Not Connected',
       actionLabel: 'Configure Webhook',
-      phase: 'Phase 4 Integration Target'
+      phase: 'Webhook Integration'
     },
     {
       id: 'call',
@@ -78,9 +76,9 @@ export const SettingsView: React.FC = () => {
       description: 'Inbound customer hotline, live speech-to-text audio stream transcription, and automated voice callbacks.',
       icon: <Phone className="w-5 h-5 text-amber-600" />,
       color: 'bg-amber-50 text-amber-700 border-amber-200',
-      status: 'Demo - Not connected',
+      status: isDemoMode ? 'Demo - Not connected' : 'Not Connected',
       actionLabel: 'Connect SIP / Twilio',
-      phase: 'Phase 5 Integration Target'
+      phase: 'Telephony Integration'
     },
     {
       id: 'web',
@@ -88,9 +86,9 @@ export const SettingsView: React.FC = () => {
       description: 'Zero-latency JavaScript chat snippet for real-time visitor onboarding and knowledge base lookups.',
       icon: <Globe className="w-5 h-5 text-[#635BFF]" />,
       color: 'bg-indigo-50 text-[#635BFF] border-indigo-200',
-      status: 'Demo - Active in Preview',
+      status: isDemoMode ? 'Demo - Active in Preview' : 'Not Connected',
       actionLabel: 'Get Embed Snippet',
-      phase: 'Phase 1 Ready'
+      phase: 'Web Chat Widget'
     },
     {
       id: 'email',
@@ -98,9 +96,9 @@ export const SettingsView: React.FC = () => {
       description: 'Direct SMTP/IMAP or SendGrid connection to monitor support@ and sales@ inboxes automatically.',
       icon: <Mail className="w-5 h-5 text-sky-600" />,
       color: 'bg-sky-50 text-sky-700 border-sky-200',
-      status: 'Demo - Not connected',
+      status: isDemoMode ? 'Demo - Not connected' : 'Not Connected',
       actionLabel: 'Configure Mail Server',
-      phase: 'Phase 3 Integration Target'
+      phase: 'Email Gateway'
     },
     {
       id: 'instagram',
@@ -108,9 +106,9 @@ export const SettingsView: React.FC = () => {
       description: 'Automated direct response to story mentions, post comments, and inbound direct message inquiries.',
       icon: <InstagramIcon className="w-5 h-5 text-pink-600" />,
       color: 'bg-pink-50 text-pink-700 border-pink-200',
-      status: 'Demo - Not connected',
+      status: isDemoMode ? 'Demo - Not connected' : 'Not Connected',
       actionLabel: 'Link Professional Account',
-      phase: 'Phase 6 Integration Target'
+      phase: 'Social Messaging'
     },
     {
       id: 'facebook',
@@ -118,17 +116,29 @@ export const SettingsView: React.FC = () => {
       description: 'Real-time synchronization with Facebook Business Page messages and comment-to-lead captures.',
       icon: <FacebookIcon className="w-5 h-5 text-blue-600" />,
       color: 'bg-blue-50 text-blue-700 border-blue-200',
-      status: 'Demo - Not connected',
+      status: isDemoMode ? 'Demo - Not connected' : 'Not Connected',
       actionLabel: 'Connect Facebook Page',
-      phase: 'Phase 6 Integration Target'
+      phase: 'Social Messaging'
     }
   ];
 
-  const teamMembers = [
-    { name: 'Alex Morgan', role: 'Owner & Systems Lead', email: 'alex@nexorabrain.io', status: 'Active', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80' },
-    { name: 'Elena Rostova', role: 'Head of Client Experience', email: 'elena.r@nexorabrain.io', status: 'Active', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80' },
-    { name: 'Devin Cole', role: 'Hardware Reliability Engineer', email: 'devin.c@nexorabrain.io', status: 'Active', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80' }
-  ];
+  const teamMembers = isDemoMode
+    ? [
+      { name: 'Alex Morgan', role: 'Owner & Systems Lead', email: 'alex@yadavaone.io', status: 'Active', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80' },
+      { name: 'Elena Rostova', role: 'Head of Client Experience', email: 'elena.r@yadavaone.io', status: 'Active', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80' },
+      { name: 'Devin Cole', role: 'Hardware Reliability Engineer', email: 'devin.c@yadavaone.io', status: 'Active', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80' }
+    ]
+    : authDisplay.isAuthenticated
+      ? [
+        {
+          name: authDisplay.displayName,
+          role: authDisplay.roleLabel,
+          email: authDisplay.displayEmail,
+          status: 'Active',
+          avatar: typeof user?.user_metadata?.avatar_url === 'string' ? user.user_metadata.avatar_url : ''
+        }
+      ]
+      : [];
 
   const handleImportLocalRecords = async () => {
     setIsImporting(true);
@@ -162,11 +172,10 @@ export const SettingsView: React.FC = () => {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
-            className={`flex items-center gap-2 px-4 py-2.5 border-b-2 font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === tab.id
-                ? 'border-[#635BFF] text-[#635BFF] font-semibold bg-white'
-                : 'border-transparent text-[#667085] hover:text-[#172033] hover:border-slate-300'
-            }`}
+            className={`flex items-center gap-2 px-4 py-2.5 border-b-2 font-medium transition-colors whitespace-nowrap cursor-pointer ${activeTab === tab.id
+              ? 'border-[#635BFF] text-[#635BFF] font-semibold bg-white'
+              : 'border-transparent text-[#667085] hover:text-[#172033] hover:border-slate-300'
+              }`}
           >
             {tab.icon}
             <span>{tab.label}</span>
@@ -218,9 +227,8 @@ export const SettingsView: React.FC = () => {
           <div className="p-6 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                  isConfigured ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-amber-50 text-amber-600 border border-amber-200'
-                }`}>
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isConfigured ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-amber-50 text-amber-600 border border-amber-200'
+                  }`}>
                   {isConfigured ? <Cloud className="w-5 h-5" /> : <Database className="w-5 h-5" />}
                 </div>
                 <div>
@@ -228,21 +236,21 @@ export const SettingsView: React.FC = () => {
                     {isConfigured ? 'Supabase PostgreSQL Cloud Backend' : 'Local Storage Sandbox (Demo Mode)'}
                   </h3>
                   <p className="text-xs text-[#667085]">
-                    {isConfigured 
-                      ? 'Connected to multi-tenant PostgreSQL with Row Level Security.' 
+                    {isConfigured
+                      ? 'Connected to multi-tenant PostgreSQL with Row Level Security.'
                       : 'Operating entirely in browser memory. Configure .env variables to connect live PostgreSQL.'}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                {!user ? (
+                {!authDisplay.isAuthenticated ? (
                   <Button size="sm" variant="primary" onClick={() => setIsAuthModalOpen(true)}>
                     Sign In / Register
                   </Button>
                 ) : (
                   <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
-                    Logged in as {user.email}
+                    Logged in as {authDisplay.displayEmail}
                   </span>
                 )}
               </div>
@@ -258,13 +266,13 @@ export const SettingsView: React.FC = () => {
               <div className="p-3 bg-slate-50 rounded-lg">
                 <span className="text-[11px] text-slate-500 font-medium block">Active Workspace</span>
                 <span className="font-semibold text-slate-800 mt-0.5 block truncate">
-                  {currentWorkspace?.name || 'NEXORA HQ'}
+                  {authDisplay.workspaceName}
                 </span>
               </div>
               <div className="p-3 bg-slate-50 rounded-lg">
                 <span className="text-[11px] text-slate-500 font-medium block">Tenant Role</span>
                 <span className="font-semibold text-slate-800 uppercase mt-0.5 block">
-                  {role}
+                  {authDisplay.isAuthenticated || isDemoMode ? role : authDisplay.roleLabel}
                 </span>
               </div>
             </div>
@@ -422,16 +430,34 @@ export const SettingsView: React.FC = () => {
               <h3 className="text-sm font-bold text-[#172033]">Team Members & Access Roles</h3>
               <p className="text-xs text-[#667085] mt-0.5">Manage operator permissions and assign customer conversation queues.</p>
             </div>
-            <Button size="sm" variant="outline" onClick={() => addToast({ title: 'Invite Link Generated (Demo)', type: 'info' })}>
-              Invite Operator
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!isDemoMode}
+              onClick={() => addToast({ title: 'Invite Link Generated (Demo)', type: 'info' })}
+              title={!isDemoMode ? 'Operator invitations are not yet available in Live mode.' : undefined}
+            >
+              {isDemoMode ? 'Invite Operator' : 'Invite Operator (Unavailable)'}
             </Button>
           </div>
+
+          {!isDemoMode && (
+            <p className="text-[11px] text-[#667085] bg-slate-50 p-3 rounded-lg border border-slate-200">
+              Team invitations are not yet enabled in Live mode. Only the authenticated workspace member is shown.
+            </p>
+          )}
 
           <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
             {teamMembers.map((m) => (
               <div key={m.email} className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors">
                 <div className="flex items-center gap-3">
-                  <img src={m.avatar} alt={m.name} className="w-8 h-8 rounded-full object-cover" />
+                  {m.avatar ? (
+                    <img src={m.avatar} alt={m.name} className="w-8 h-8 rounded-full object-cover" />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-indigo-50 text-[#635BFF] border border-indigo-200 flex items-center justify-center font-bold text-xs">
+                      {(m.name || 'U').charAt(0).toUpperCase()}
+                    </div>
+                  )}
                   <div>
                     <h4 className="font-semibold text-slate-800">{m.name}</h4>
                     <p className="text-[11px] text-slate-400">{m.email}</p>
@@ -475,9 +501,20 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
 
+          {!isDemoMode && (
+            <p className="text-[11px] text-[#667085] bg-slate-50 p-3 rounded-lg border border-slate-200">
+              AI model and temperature overrides are not yet persisted in Live mode. Configure Business Brain tone and rules in the Business Brain page.
+            </p>
+          )}
+
           <div className="pt-3 border-t border-slate-100 flex justify-end">
-            <Button size="sm" variant="primary" onClick={() => addToast({ title: 'AI Model Preferences Saved', type: 'success' })}>
-              Save Preferences
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!isDemoMode}
+              onClick={() => addToast({ title: 'AI Model Preferences Saved (Demo)', type: 'success' })}
+            >
+              {isDemoMode ? 'Save Preferences' : 'Save Preferences (Unavailable)'}
             </Button>
           </div>
         </div>
@@ -505,9 +542,20 @@ export const SettingsView: React.FC = () => {
             ))}
           </div>
 
+          {!isDemoMode && (
+            <p className="text-[11px] text-[#667085] bg-slate-50 p-3 rounded-lg border border-slate-200">
+              Notification and escalation alert preferences are not yet persisted to the workspace backend in Live mode.
+            </p>
+          )}
+
           <div className="pt-3 border-t border-slate-100 flex justify-end">
-            <Button size="sm" variant="primary" onClick={() => addToast({ title: 'Notification Preferences Saved', type: 'success' })}>
-              Save Notifications
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!isDemoMode}
+              onClick={() => addToast({ title: 'Notification Preferences Saved (Demo)', type: 'success' })}
+            >
+              {isDemoMode ? 'Save Notifications' : 'Save Notifications (Unavailable)'}
             </Button>
           </div>
         </div>
@@ -518,36 +566,8 @@ export const SettingsView: React.FC = () => {
         <div className="p-6 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs max-w-2xl space-y-4 text-xs">
           <h3 className="text-sm font-bold text-[#172033]">Security & Access Credentials</h3>
 
-          <div className="space-y-4 pt-2">
-            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
-              <div className="flex items-center gap-2 text-slate-800 font-semibold">
-                <Key className="w-4 h-4 text-[#635BFF]" />
-                <span>NEXORA Workspace API Token</span>
-              </div>
-              <p className="text-[11px] text-[#667085]">Used to authenticate webhooks and external data pipelines.</p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="password"
-                  readOnly
-                  value="nxr_live_89124098127398123719"
-                  className="flex-1 font-mono text-[11px] p-2 bg-white border border-slate-200 rounded"
-                />
-                <Button size="sm" variant="outline" onClick={() => addToast({ title: 'API Key Copied', type: 'info' })}>
-                  Copy
-                </Button>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
-              <div className="flex items-center gap-2 text-slate-800 font-semibold">
-                <Smartphone className="w-4 h-4 text-emerald-600" />
-                <span>Two-Factor Authentication (2FA)</span>
-              </div>
-              <p className="text-[11px] text-[#667085]">Enforce hardware TOTP token for all team members accessing customer data.</p>
-              <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                ENFORCED (ORG-WIDE)
-              </span>
-            </div>
+          <div className="p-4 rounded-lg border border-slate-200 bg-slate-50 text-[#667085] leading-relaxed">
+            Workspace API tokens and organization-wide 2FA enforcement are not yet configured. Authentication and data access are protected by Supabase Auth JWTs and PostgreSQL Row Level Security when connected.
           </div>
         </div>
       )}
@@ -563,18 +583,8 @@ export const SettingsView: React.FC = () => {
         >
           <div className="space-y-4 text-xs">
             <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 leading-relaxed">
-              <strong className="block font-semibold mb-0.5">Phase 1 Demo Mode Notice:</strong>
-              This channel is intentionally not connected to live external APIs to prevent unverified billing and token exposure. Real webhook URLs and OAuth handshakes will activate in subsequent phases.
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">Target Webhook Endpoint (Placeholder)</label>
-              <input
-                type="text"
-                readOnly
-                value={`https://api.nexorabrain.io/v1/webhooks/${selectedChannelForModal.id}`}
-                className="w-full font-mono text-[11px] p-2.5 bg-slate-50 border border-slate-200 rounded-lg"
-              />
+              <strong className="block font-semibold mb-0.5">Channel Integration Not Connected:</strong>
+              This channel is not yet connected to live external APIs. Real webhook URLs and OAuth handshakes will be configured in a future integration phase.
             </div>
 
             <div>
@@ -585,20 +595,6 @@ export const SettingsView: React.FC = () => {
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <Button size="sm" variant="outline" onClick={() => setSelectedChannelForModal(null)}>
                 Close
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  addToast({
-                    title: `${selectedChannelForModal.name} Configured (Demo)`,
-                    description: 'Connection parameters verified.',
-                    type: 'success'
-                  });
-                  setSelectedChannelForModal(null);
-                }}
-              >
-                Save Configuration
               </Button>
             </div>
           </div>

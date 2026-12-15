@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { resolveLiveOperatorName } from '../../context/live-mode-helpers';
 import { 
   CheckSquare, 
   Plus, 
@@ -33,6 +35,8 @@ export const TaskListView: React.FC = () => {
     setActiveConversationId,
     conversations
   } = useApp();
+  const { isDemoMode, user } = useAuth();
+  const defaultAssignee = resolveLiveOperatorName({ isDemoMode, user });
 
   const [todayStr] = useState(() => new Date().toISOString().split('T')[0]);
 
@@ -49,7 +53,7 @@ export const TaskListView: React.FC = () => {
   const [taskType, setTaskType] = useState<TaskType>('follow_up');
   const [taskPriority, setTaskPriority] = useState<any>('high');
   const [taskDueDate, setTaskDueDate] = useState(todayStr);
-  const [taskAssignee, setTaskAssignee] = useState('Alex Morgan');
+  const [taskAssignee, setTaskAssignee] = useState(defaultAssignee);
 
   // Filtering
   const filteredTasks = tasks.filter((task) => {
@@ -120,7 +124,7 @@ export const TaskListView: React.FC = () => {
     setTaskType('follow_up');
     setTaskPriority('high');
     setTaskDueDate(todayStr);
-    setTaskAssignee('Alex Morgan');
+    setTaskAssignee(defaultAssignee);
     setIsModalOpen(true);
   };
 

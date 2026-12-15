@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { 
   Zap, 
   CheckCircle2, 
@@ -14,6 +15,7 @@ import { Modal } from '../common/Modal';
 
 export const AutomationsView: React.FC = () => {
   const { automations, toggleAutomation, addAutomation } = useApp();
+  const { isDemoMode } = useAuth();
 
   const [filter, setFilter] = useState<'all' | 'active' | 'paused'>('all');
   const [selectedRule, setSelectedRule] = useState<AutomationRule | null>(null);
@@ -23,7 +25,9 @@ export const AutomationsView: React.FC = () => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [trigger, setTrigger] = useState('New incoming lead detected');
-  const [action, setAction] = useState('Notify Alex Morgan + Create CRM Record');
+  const [action, setAction] = useState('Notify Workspace Owner + Create CRM Record');
+
+  const activeWorkflowsCount = automations.filter((rule) => rule.status === 'active').length;
 
   const filtered = automations.filter((rule) => {
     if (filter === 'active') return rule.status === 'active';
@@ -31,10 +35,10 @@ export const AutomationsView: React.FC = () => {
     return true;
   });
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    addAutomation({
+    const created = await addAutomation({
       name,
       description,
       trigger,
@@ -42,9 +46,11 @@ export const AutomationsView: React.FC = () => {
       status: 'active',
       lastRun: 'Never'
     });
-    setName('');
-    setDescription('');
-    setIsCreateOpen(false);
+    if (created) {
+      setName('');
+      setDescription('');
+      setIsCreateOpen(false);
+    }
   };
 
   return (
@@ -55,7 +61,7 @@ export const AutomationsView: React.FC = () => {
           <div className="flex items-center gap-2">
             <h1 className="text-xl lg:text-2xl font-bold text-[#172033] tracking-tight">Automations Center</h1>
             <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              Future n8n Pipeline
+              Workflow Rules
             </span>
           </div>
           <p className="text-xs lg:text-sm text-[#667085] mt-1">
@@ -67,10 +73,12 @@ export const AutomationsView: React.FC = () => {
           <Button
             size="md"
             variant="primary"
+            disabled={!isDemoMode}
             onClick={() => setIsCreateOpen(true)}
             icon={<Plus className="w-4 h-4" />}
+            title={!isDemoMode ? 'Automation rule creation is not yet enabled in Live mode.' : undefined}
           >
-            Create Automation
+            {isDemoMode ? 'Create Automation' : 'Create Automation (Unavailable)'}
           </Button>
         </div>
       </div>
@@ -82,14 +90,18 @@ export const AutomationsView: React.FC = () => {
             <Zap className="w-4 h-4" />
           </div>
           <div>
-            <span className="font-bold text-[#172033]">Phase 4 Workflow Engine Prepared</span>
+            <span className="font-bold text-[#172033]">
+              {isDemoMode ? 'Workflow Automation Rules' : 'Workflow Creation Not Yet Connected'}
+            </span>
             <p className="text-[#667085] text-[11px] mt-0.5">
-              UI contracts, triggers, and execution logs are pre-structured for seamless bidirectional webhook integration with n8n.
+              {isDemoMode
+                ? 'UI contracts, triggers, and execution logs are pre-structured for seamless bidirectional webhook integration with n8n.'
+                : 'Existing workspace automations can be toggled on or paused. Creating new automation rules and executing webhooks require backend workflow integration.'}
             </p>
           </div>
         </div>
         <span className="text-[11px] font-mono font-semibold text-slate-500 bg-white px-2.5 py-1 rounded border border-slate-200 shrink-0">
-          5 Workflows Active
+          {activeWorkflowsCount} Workflow{activeWorkflowsCount === 1 ? '' : 's'} Active
         </span>
       </div>
 
@@ -295,7 +307,7 @@ export const AutomationsView: React.FC = () => {
               onChange={(e) => setAction(e.target.value)}
               className="w-full p-2.5 border border-[#E5E7EB] rounded-lg outline-none bg-white"
             >
-              <option value="Notify Alex Morgan + Create CRM Record">Notify Alex Morgan + Create CRM Record</option>
+              <option value="Notify Workspace Owner + Create CRM Record">Notify Workspace Owner + Create CRM Record</option>
               <option value="Set Priority = Urgent & Alert Duty Engineer">Set Priority = Urgent &amp; Alert Duty Engineer</option>
               <option value="Generate Scheduled Callback Task">Generate Scheduled Callback Task</option>
               <option value="Dispatch Telegram / Slack Notification">Dispatch Telegram / Slack Notification</option>

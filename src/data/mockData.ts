@@ -14,15 +14,15 @@ import type {
 } from '../types';
 
 export const initialBusinessProfile: BusinessProfile = {
-  name: 'NEXORA HQ — Smart Living Solutions',
+  name: 'YADAVA HQ — Smart Living Solutions',
   tagline: 'Autonomous AI Operating System for Modern Commerce',
   description: 'Provider of premium connected smart workplace and IoT home office automation solutions with 24/7 client care.',
   industry: 'Hardware & Smart Workplace Technology',
   hours: 'Mon – Fri: 08:30 – 18:30 (EST), Sat: 10:00 – 15:00',
-  email: 'concierge@nexorabrain.io',
+  email: 'concierge@yadavaone.io',
   phone: '+1 (888) 492-6396',
   address: '450 Lexington Ave, Suite 1400, New York, NY 10017',
-  website: 'https://nexorabrain.io',
+  website: 'https://yadavaone.io',
   timeZone: 'America/New_York (EST)'
 };
 
@@ -45,7 +45,7 @@ export const initialCustomers: Customer[] = [
       {
         id: 'note-1',
         author: 'Alex Morgan',
-        text: 'Met at NYC Tech Summit. Looking to equip 4 conference rooms with Nexora Smart Acoustic pods.',
+        text: 'Met at NYC Tech Summit. Looking to equip 4 conference rooms with Yadava Smart Acoustic pods.',
         createdAt: '2026-11-18 14:20'
       },
       {
@@ -57,7 +57,7 @@ export const initialCustomers: Customer[] = [
     ],
     memory: {
       preferences: ['Prefers WhatsApp for fast approvals', 'Requires itemized invoiced PDF with Net-30 terms', 'Requires silent weekend installation'],
-      productsInterested: ['Nexora Audio Pod Pro', 'Acoustic Wall Panels v2', 'Enterprise Controller License'],
+      productsInterested: ['Yadava Audio Pod Pro', 'Acoustic Wall Panels v2', 'Enterprise Controller License'],
       previousQuestions: ['Is local hardware gateway compliant with ISO 27001?', 'Can soundproofing be installed over existing drywall without permits?'],
       commitments: ['Send revised quote with 8% corporate discount by Friday 4 PM', 'Deliver acoustic sample swatches to Lexington office'],
       lastSummary: 'Discussed final pricing for 4 acoustic conference setups. Approved initial scope, waiting for signed proposal.',
@@ -181,7 +181,7 @@ export const initialCustomers: Customer[] = [
     ],
     memory: {
       preferences: ['Needs ROI payback breakdown under 24 months', 'Eligible for NYSERDA clean energy state rebate'],
-      productsInterested: ['Nexora Energy Optimizer Hub', 'PowerSensor Clamp 300A'],
+      productsInterested: ['Yadava Energy Optimizer Hub', 'PowerSensor Clamp 300A'],
       previousQuestions: ['Does the system connect to BACnet BMS protocols?'],
       commitments: ['Prepare preliminary commercial retrofit feasibility estimate by end of week'],
       lastSummary: 'Reviewing proposal specs. Very promising opportunity (~$72,000 deployment).',
@@ -250,8 +250,8 @@ export const initialConversations: Conversation[] = [
         id: 'm-102',
         conversationId: 'conv-1',
         sender: 'ai',
-        senderName: 'NEXORA Business Brain (AI)',
-        text: 'Wonderful news, Sarah! We have reserved 4 units of the Nexora Audio Pod Pro in Nordic Oak finish with our certified acoustic crew ready. Would you like us to generate the final Net-30 invoice with the 8% corporate partner rate discussed?',
+        senderName: 'YADAVA One AI',
+        text: 'Wonderful news, Sarah! We have reserved 4 units of the Yadava Audio Pod Pro in Nordic Oak finish with our certified acoustic crew ready. Would you like us to generate the final Net-30 invoice with the 8% corporate partner rate discussed?',
         timestamp: '12:29 PM',
         channel: 'whatsapp',
         tone: 'professional'
@@ -296,7 +296,7 @@ export const initialConversations: Conversation[] = [
         id: 'm-202',
         conversationId: 'conv-2',
         sender: 'ai',
-        senderName: 'NEXORA Call Intelligence',
+        senderName: 'YADAVA One Call Intelligence',
         text: 'Automated Call Log created. Voice transcript analyzed: High-intent enterprise lead detected ($45k budget). Task "Callback Marcus Vance at 3:30 PM" automatically generated.',
         timestamp: '11:35 AM',
         channel: 'call',
@@ -331,7 +331,7 @@ export const initialConversations: Conversation[] = [
         id: 'm-302',
         conversationId: 'conv-3',
         sender: 'ai',
-        senderName: 'NEXORA Business Brain (AI)',
+        senderName: 'YADAVA One AI',
         text: 'Hello David, we sincerely apologize for the disruption this firmware anomaly has caused to your second-floor deployment. I have flagged this ticket with Critical Severity (P1) and alerted our Hardware Reliability Engineer, Devin Cole. Our team has prepared the stable v2.3.9 rollback package. Devin is reviewing your telemetry logs now.',
         timestamp: '09:41 AM',
         channel: 'email',
@@ -348,7 +348,7 @@ export const initialConversations: Conversation[] = [
     channel: 'web',
     status: 'ai_handled',
     priority: 'medium',
-    lastMessageText: 'Could you share the PDF specifications sheet for the Nexora Energy Optimizer Hub?',
+    lastMessageText: 'Could you share the PDF specifications sheet for the Yadava Energy Optimizer Hub?',
     lastMessageTimestamp: '10:15 AM',
     unread: false,
     intent: 'high',
@@ -366,8 +366,8 @@ export const initialConversations: Conversation[] = [
         id: 'm-402',
         conversationId: 'conv-4',
         sender: 'ai',
-        senderName: 'NEXORA Business Brain (AI)',
-        text: 'Welcome Amara! For a 12,000 sq ft facility, our Nexora Energy Optimizer Hub paired with three PowerSensor Clamp 300A sets provides real-time circuit-level metering, BACnet BMS integration, and predictive peak-shaving analytics eligible for NYSERDA rebates.',
+        senderName: 'YADAVA One AI',
+        text: 'Welcome Amara! For a 12,000 sq ft facility, our Yadava Energy Optimizer Hub paired with three PowerSensor Clamp 300A sets provides real-time circuit-level metering, BACnet BMS integration, and predictive peak-shaving analytics eligible for NYSERDA rebates.',
         timestamp: '10:11 AM',
         channel: 'web',
         tone: 'friendly'
@@ -377,7 +377,7 @@ export const initialConversations: Conversation[] = [
         conversationId: 'conv-4',
         sender: 'customer',
         senderName: 'Amara Okafor',
-        text: 'Could you share the PDF specifications sheet for the Nexora Energy Optimizer Hub?',
+        text: 'Could you share the PDF specifications sheet for the Yadava Energy Optimizer Hub?',
         timestamp: '10:15 AM',
         channel: 'web'
       },
@@ -385,8 +385,8 @@ export const initialConversations: Conversation[] = [
         id: 'm-404',
         conversationId: 'conv-4',
         sender: 'ai',
-        senderName: 'NEXORA Business Brain (AI)',
-        text: 'Certainly! I have generated the download link for the Nexora Energy Optimizer Hub v3 Technical Datasheet (PDF). I have also forwarded your inquiry to our Commercial Solutions Director, Alex Morgan.',
+        senderName: 'YADAVA One AI',
+        text: 'Certainly! I have generated the download link for the Yadava Energy Optimizer Hub v3 Technical Datasheet (PDF). I have also forwarded your inquiry to our Commercial Solutions Director, Alex Morgan.',
         timestamp: '10:16 AM',
         channel: 'web',
         tone: 'concise'
@@ -461,7 +461,7 @@ export const initialConversations: Conversation[] = [
         id: 'm-602',
         conversationId: 'conv-6',
         sender: 'ai',
-        senderName: 'NEXORA Business Brain (AI)',
+        senderName: 'YADAVA One AI',
         text: 'Hi Julian! You can create custom lighting scenes by opening Settings → Lighting Presets → New Scene. Name it "Dining Mood" and toggle Warm 2200K at 35% brightness. Here is a 45-second video guide.',
         timestamp: 'Nov 19 11:01',
         channel: 'facebook',
@@ -564,7 +564,7 @@ export const initialTasks: Task[] = [
 export const initialProducts: Product[] = [
   {
     id: 'prod-1',
-    name: 'Nexora Audio Pod Pro',
+    name: 'Yadava Audio Pod Pro',
     sku: 'NXR-POD-PRO-01',
     description: 'Sound-isolated acoustic conference cabin with integrated 4K video bar, active noise cancellation, and automated airflow ventilation.',
     price: 8490,
@@ -594,7 +594,7 @@ export const initialProducts: Product[] = [
   },
   {
     id: 'prod-4',
-    name: 'Nexora Energy Optimizer Hub',
+    name: 'Yadava Energy Optimizer Hub',
     sku: 'NXR-ENG-HUB',
     description: 'Sub-panel electrical circuit intelligence system with automated peak-shaving scheduling and utility demand-response dispatch.',
     price: 3450,
@@ -626,7 +626,7 @@ export const initialFAQs: FAQ[] = [
   {
     id: 'faq-2',
     category: 'Hardware & Specs',
-    question: 'What electrical specifications are required for the Nexora Audio Pod Pro?',
+    question: 'What electrical specifications are required for the Yadava Audio Pod Pro?',
     answer: 'Each pod requires a standard 110V/15A dedicated circuit (or 230V/10A in EMEA). Maximum power consumption with lighting and dual airflow fans running is 65 Watts. A 3-meter grounded power cord exits from the rear base.',
     updatedAt: '2026-11-12',
     tags: ['Installation', 'Electrical', 'Specs']
@@ -634,7 +634,7 @@ export const initialFAQs: FAQ[] = [
   {
     id: 'faq-3',
     category: 'Integrations & Cloud',
-    question: 'Can Nexora sensors communicate with existing Building Management Systems (BMS)?',
+    question: 'Can Yadava sensors communicate with existing Building Management Systems (BMS)?',
     answer: 'Yes. The Gateway Controller Pro v3 natively exports BACnet IP, Modbus TCP, and MQTT protocols. It seamlessly interfaces with Honeywell, Johnson Controls, and Schneider Electric BMS environments.',
     updatedAt: '2026-11-10',
     tags: ['Integrations', 'BACnet', 'BMS']
@@ -643,7 +643,7 @@ export const initialFAQs: FAQ[] = [
     id: 'faq-4',
     category: 'Policies & Warranty',
     question: 'What is the standard warranty period for hardware components?',
-    answer: 'All Nexora commercial hardware includes a 24-month comprehensive replacement warranty covering manufacturing defects, electronic components, and internal fans. Extended 5-year coverage is available via Nexora Care+.',
+    answer: 'All Yadava commercial hardware includes a 24-month comprehensive replacement warranty covering manufacturing defects, electronic components, and internal fans. Extended 5-year coverage is available via Yadava Care+.',
     updatedAt: '2026-10-28',
     tags: ['Warranty', 'Support', 'Legal']
   },
@@ -695,7 +695,7 @@ export const initialPolicies: Policy[] = [
     title: 'Technician Booking & Site Rules',
     slug: 'booking',
     summary: 'Building access regulations, insurance certificates (COI), and technician safety compliance guidelines.',
-    content: `1. Certificate of Insurance (COI): We furnish standard $5M commercial general liability COI naming client property management as additional insured.\n2. Security Clearance: All NEXORA field technicians are background-checked, insured, and wear branded safety identification.\n3. Power Requirements: Clean, uninterrupted power supply must be accessible within 10 feet of assembly location during commissioning.`,
+    content: `1. Certificate of Insurance (COI): We furnish standard $5M commercial general liability COI naming client property management as additional insured.\n2. Security Clearance: All YADAVA field technicians are background-checked, insured, and wear branded safety identification.\n3. Power Requirements: Clean, uninterrupted power supply must be accessible within 10 feet of assembly location during commissioning.`,
     lastUpdated: '2026-11-08'
   }
 ];
@@ -703,7 +703,7 @@ export const initialPolicies: Policy[] = [
 export const initialDocuments: DocumentItem[] = [
   {
     id: 'doc-1',
-    name: 'NEXORA_Product_Catalog_2026_v4.pdf',
+    name: 'YADAVA_Product_Catalog_2026_v4.pdf',
     size: '14.2 MB',
     type: 'PDF Document',
     uploadDate: '2026-11-10',
@@ -749,7 +749,7 @@ export const initialDocuments: DocumentItem[] = [
 ];
 
 export const initialAIInstructions: AIInstructionConfig = {
-  identity: 'NEXORA Business Brain — Intelligent Commercial Concierge',
+  identity: 'YADAVA One — Intelligent Commercial Concierge',
   tone: 'professional',
   generalRules: [
     'Always prioritize customer confidence and speak with authoritative yet courteous expertise.',
@@ -913,7 +913,7 @@ export const initialNotifications: NotificationItem[] = [
   {
     id: 'notif-1',
     title: 'High-Intent Lead: Sarah Jenkins',
-    description: 'Ready to finalize order for 4 Nexora Audio Pods ($33,960 potential value).',
+    description: 'Ready to finalize order for 4 Yadava Audio Pods ($33,960 potential value).',
     timestamp: '12 mins ago',
     read: false,
     type: 'lead',

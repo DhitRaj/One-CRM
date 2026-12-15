@@ -1,10 +1,45 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { DEFAULT_AVATAR_URL } from '../lib/env';
 import type { Customer, CustomerNote } from '../types';
+
+function isValidId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim() === value;
+}
+
+function mapCustomerRow(c: any, notes: CustomerNote[] = []): Customer {
+  return {
+    id: c.id,
+    name: c.name,
+    email: c.email || '',
+    phone: c.phone || '',
+    avatar: c.avatar || DEFAULT_AVATAR_URL,
+    company: c.company || '',
+    sourceChannel: c.source_channel,
+    status: c.status,
+    intent: c.intent,
+    assignedTo: c.assigned_to || '',
+    createdAt: c.created_at,
+    lastInteraction: c.last_interaction,
+    tags: c.tags || [],
+    notes,
+    memory: c.memory || {
+      preferences: [],
+      productsInterested: [],
+      previousQuestions: [],
+      commitments: [],
+      lastSummary: '',
+      outstandingIssues: []
+    }
+  };
+}
 
 export const customerService = {
   async getCustomers(workspaceId: string): Promise<{ data: Customer[]; error: Error | null }> {
     if (!isSupabaseConfigured()) {
       return { data: [], error: null };
+    }
+    if (!isValidId(workspaceId)) {
+      return { data: [], error: new Error('Invalid workspace ID.') };
     }
 
     try {
@@ -19,11 +54,12 @@ export const customerService = {
       const customerIds = (customerRows || []).map((c: any) => c.id);
 
       // Fetch notes for these customers
-      let notesMap: Record<string, CustomerNote[]> = {};
+      const notesMap: Record<string, CustomerNote[]> = {};
       if (customerIds.length > 0) {
         const { data: notesRows } = await supabase
           .from('customer_notes')
           .select('*')
+          .eq('workspace_id', workspaceId)
           .in('customer_id', customerIds)
           .order('created_at', { ascending: false });
 
@@ -40,30 +76,9 @@ export const customerService = {
         }
       }
 
-      const formatted: Customer[] = (customerRows || []).map((c: any) => ({
-        id: c.id,
-        name: c.name,
-        email: c.email || '',
-        phone: c.phone || '',
-        avatar: c.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-        company: c.company || '',
-        sourceChannel: c.source_channel,
-        status: c.status,
-        intent: c.intent,
-        assignedTo: c.assigned_to || 'Alex Morgan',
-        createdAt: c.created_at,
-        lastInteraction: c.last_interaction,
-        tags: c.tags || [],
-        notes: notesMap[c.id] || [],
-        memory: c.memory || {
-          preferences: [],
-          productsInterested: [],
-          previousQuestions: [],
-          commitments: [],
-          lastSummary: '',
-          outstandingIssues: []
-        }
-      }));
+      const formatted: Customer[] = (customerRows || []).map((c: any) =>
+        mapCustomerRow(c, notesMap[c.id] || [])
+      );
 
       return { data: formatted, error: null };
     } catch (err: any) {
@@ -71,9 +86,18 @@ export const customerService = {
     }
   },
 
-  async createCustomer(workspaceId: string, customer: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>): Promise<{ data: Customer | null; error: Error | null }> {
+  async createCustomer(
+    workspaceId: string,
+    customer: Omit<Customer, 'id' | 'createdAt' | 'lastInteraction' | 'notes' | 'memory'>
+  ): Promise<{ data: Customer | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
       return { data: null, error: new Error('Supabase not configured') };
+    }
+    if (!isValidId(workspaceId)) {
+      return { data: null, error: new Error('Active workspace is required to create a customer.') };
+    }
+    if (!customer.name || !customer.name.trim()) {
+      return { data: null, error: new Error('Customer name is required.') };
     }
 
     try {
@@ -82,7 +106,7 @@ export const customerService = {
         .from('customers')
         .insert({
           workspace_id: workspaceId,
-          name: customer.name,
+          name: customer.name.trim(),
           email: customer.email,
           phone: customer.phone,
           avatar: customer.avatar,
@@ -99,41 +123,26 @@ export const customerService = {
         .single();
 
       if (error) throw error;
+      if (!data) {
+        return { data: null, error: new Error('Customer creation did not return a persisted record.') };
+      }
 
-      const createdCustomer: Customer = {
-        id: data.id,
-        name: data.name,
-        email: data.email || '',
-        phone: data.phone || '',
-        avatar: data.avatar,
-        company: data.company,
-        sourceChannel: data.source_channel,
-        status: data.status,
-        intent: data.intent,
-        assignedTo: data.assigned_to,
-        createdAt: data.created_at,
-        lastInteraction: data.last_interaction,
-        tags: data.tags || [],
-        notes: [],
-        memory: data.memory || {
-          preferences: [],
-          productsInterested: [],
-          previousQuestions: [],
-          commitments: [],
-          lastSummary: '',
-          outstandingIssues: []
-        }
-      };
-
-      return { data: createdCustomer, error: null };
+      return { data: mapCustomerRow(data, []), error: null };
     } catch (err: any) {
       return { data: null, error: err };
     }
   },
 
-  async updateCustomer(workspaceId: string, customerId: string, updates: Partial<Customer>): Promise<{ error: Error | null }> {
+  async updateCustomer(
+    workspaceId: string,
+    customerId: string,
+    updates: Partial<Customer>
+  ): Promise<{ data: Customer | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { error: null };
+      return { data: null, error: new Error('Supabase not configured') };
+    }
+    if (!isValidId(workspaceId) || !isValidId(customerId)) {
+      return { data: null, error: new Error('Valid workspace and customer IDs are required.') };
     }
 
     try {
@@ -151,31 +160,52 @@ export const customerService = {
       if (updates.memory !== undefined) payload.memory = updates.memory;
       if (updates.lastInteraction !== undefined) payload.last_interaction = updates.lastInteraction;
 
-      const { error } = await supabase
+      if (Object.keys(payload).length === 0) {
+        return { data: null, error: new Error('No customer fields provided to update.') };
+      }
+
+      const { data, error } = await supabase
         .from('customers')
         .update(payload)
         .eq('id', customerId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select()
+        .maybeSingle();
 
-      return { error };
+      if (error) throw error;
+      if (!data) {
+        return { data: null, error: new Error('Customer record not found or permission denied.') };
+      }
+
+      return { data: mapCustomerRow(data, []), error: null };
     } catch (err: any) {
-      return { error: err };
+      return { data: null, error: err };
     }
   },
 
   async deleteCustomer(workspaceId: string, customerId: string): Promise<{ error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { error: null };
+      return { error: new Error('Supabase not configured') };
+    }
+    if (!isValidId(workspaceId) || !isValidId(customerId)) {
+      return { error: new Error('Valid workspace and customer IDs are required.') };
     }
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('customers')
         .delete()
         .eq('id', customerId)
-        .eq('workspace_id', workspaceId);
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .maybeSingle();
 
-      return { error };
+      if (error) throw error;
+      if (!data) {
+        return { error: new Error('Customer record not found or permission denied.') };
+      }
+
+      return { error: null };
     } catch (err: any) {
       return { error: err };
     }

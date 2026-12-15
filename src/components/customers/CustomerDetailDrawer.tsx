@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { Customer, CustomerStatus, CustomerIntent } from '../../types';
 import { 
@@ -28,6 +28,8 @@ export const CustomerDetailDrawer: React.FC<{ customer: Customer; onClose: () =>
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'memory' | 'timeline' | 'tasks'>('overview');
   const [noteInput, setNoteInput] = useState('');
   const [isEditing, setIsEditing] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [editName, setEditName] = useState(customer.name);
   const [editCompany, setEditCompany] = useState(customer.company || '');
   const [editStatus, setEditStatus] = useState<CustomerStatus>(customer.status);
@@ -40,14 +42,30 @@ export const CustomerDetailDrawer: React.FC<{ customer: Customer; onClose: () =>
   const customerTasks = tasks.filter((t) => t.customerId === customer.id);
   const customerConversations = conversations.filter((c) => c.customerId === customer.id);
 
-  const handleSaveEdit = () => {
-    updateCustomer(customer.id, {
-      name: editName,
-      company: editCompany,
-      status: editStatus,
-      intent: editIntent
-    });
-    setIsEditing(false);
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  const handleSaveEdit = async () => {
+    if (isSavingEdit) return;
+    setIsSavingEdit(true);
+    try {
+      const ok = await updateCustomer(customer.id, {
+        name: editName,
+        company: editCompany,
+        status: editStatus,
+        intent: editIntent
+      });
+      if (ok) {
+        setIsEditing(false);
+      }
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const handleAddNote = () => {
@@ -73,7 +91,7 @@ export const CustomerDetailDrawer: React.FC<{ customer: Customer; onClose: () =>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={`Customer details for ${customer.name}`}>
       {/* Backdrop */}
       <div 
         className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs transition-opacity animate-in fade-in duration-150"
@@ -283,7 +301,7 @@ export const CustomerDetailDrawer: React.FC<{ customer: Customer; onClose: () =>
                     <h3 className="text-xs font-bold text-[#172033]">Synthesized Intelligence Memory</h3>
                   </div>
                   <span className="text-[10px] font-semibold text-[#635BFF] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                    Phase 1 In-Memory
+                    Customer Memory
                   </span>
                 </div>
 
@@ -432,16 +450,25 @@ export const CustomerDetailDrawer: React.FC<{ customer: Customer; onClose: () =>
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => {
+            disabled={isDeleting}
+            onClick={async () => {
+              if (isDeleting) return;
               if (confirm(`Are you sure you want to delete ${customer.name}?`)) {
-                deleteCustomer(customer.id);
-                onClose();
+                setIsDeleting(true);
+                try {
+                  const ok = await deleteCustomer(customer.id);
+                  if (ok) {
+                    onClose();
+                  }
+                } finally {
+                  setIsDeleting(false);
+                }
               }
             }}
             className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
             icon={<Trash2 className="w-3.5 h-3.5" />}
           >
-            Delete Customer
+            {isDeleting ? 'Deleting...' : 'Delete Customer'}
           </Button>
 
           <Button size="sm" variant="outline" onClick={onClose}>

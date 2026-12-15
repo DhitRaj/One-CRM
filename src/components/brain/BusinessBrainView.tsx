@@ -12,7 +12,6 @@ import {
   Edit2, 
   Save, 
   Search, 
-  UploadCloud, 
   Sparkles, 
   Check, 
   AlertTriangle, 
@@ -22,6 +21,11 @@ import {
 import type { Product, FAQ, AIInstructionConfig } from '../../types';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
+import {
+  resolveSelectedPolicy,
+  syncPolicyDraftOnSelection,
+  type PolicyDraftState
+} from './policy-helpers';
 
 export const BusinessBrainView: React.FC = () => {
   const {
@@ -38,7 +42,6 @@ export const BusinessBrainView: React.FC = () => {
     policies,
     updatePolicy,
     documents,
-    addDocument,
     deleteDocument,
     aiInstructions,
     updateAIInstructions
@@ -69,18 +72,26 @@ export const BusinessBrainView: React.FC = () => {
 
   // Policy selected
   const [selectedPolicySlug, setSelectedPolicySlug] = useState<'refund' | 'cancellation' | 'delivery' | 'warranty' | 'booking'>('refund');
-  const selectedPolicy = policies.find((p) => p.slug === selectedPolicySlug) || policies[0];
-  const [policyContent, setPolicyContent] = useState(selectedPolicy.content);
-  const [policySummary, setPolicySummary] = useState(selectedPolicy.summary);
+  const selectedPolicy = resolveSelectedPolicy(policies, selectedPolicySlug);
+  const [policyDraft, setPolicyDraft] = useState<PolicyDraftState>(() =>
+    syncPolicyDraftOnSelection(
+      policies,
+      { policyId: null, content: '', summary: '' },
+      selectedPolicySlug
+    ).draft
+  );
+
+  // Derive active policy draft during render so async hydration/removal stays in sync without effect cascades
+  const activePolicyDraft = syncPolicyDraftOnSelection(
+    policies,
+    policyDraft,
+    selectedPolicySlug
+  ).draft;
 
   // Sync policy editor on switch
   const handleSelectPolicy = (slug: 'refund' | 'cancellation' | 'delivery' | 'warranty' | 'booking') => {
     setSelectedPolicySlug(slug);
-    const p = policies.find((item) => item.slug === slug);
-    if (p) {
-      setPolicyContent(p.content);
-      setPolicySummary(p.summary);
-    }
+    setPolicyDraft((prev) => syncPolicyDraftOnSelection(policies, prev, slug).draft);
   };
 
   // AI Instructions local edit state
@@ -91,43 +102,32 @@ export const BusinessBrainView: React.FC = () => {
   const [newEscalation, setNewEscalation] = useState('');
   const [showPromptPreview, setShowPromptPreview] = useState(false);
 
-  // Document upload simulation
-  const [dragActive, setDragActive] = useState(false);
-
-  const handleSimulatedFileUpload = () => {
-    const sampleFiles = [
-      { name: 'NEXORA_Architectural_Finishes_Guide_2026.pdf', size: '3.4 MB', type: 'PDF' },
-      { name: 'Soundproofing_STC_Lab_Certificates.pdf', size: '7.1 MB', type: 'PDF' },
-      { name: 'Commercial_HVAC_Airflow_Integration.docx', size: '1.2 MB', type: 'Word Doc' }
-    ];
-    const picked = sampleFiles[Math.floor(Math.random() * sampleFiles.length)];
-    addDocument(picked.name, picked.size, picked.type);
-  };
-
   // Save product
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingProductId) {
-      updateProduct(editingProductId, {
-        name: productName,
-        sku: productSku,
-        description: productDesc,
-        price: Number(productPrice),
-        category: productCategory,
-        availability: productAvail
-      });
-    } else {
-      addProduct({
-        name: productName,
-        sku: productSku || `NXR-${Date.now().toString().slice(-4)}`,
-        description: productDesc,
-        price: Number(productPrice),
-        category: productCategory,
-        availability: productAvail,
-        features: ['Enterprise Certified', 'Commercial Grade Hardware']
-      });
+    const ok = editingProductId
+      ? await updateProduct(editingProductId, {
+          name: productName,
+          sku: productSku,
+          description: productDesc,
+          price: Number(productPrice),
+          category: productCategory,
+          availability: productAvail
+        })
+      : Boolean(
+          await addProduct({
+            name: productName,
+            sku: productSku || `NXR-${Date.now().toString().slice(-4)}`,
+            description: productDesc,
+            price: Number(productPrice),
+            category: productCategory,
+            availability: productAvail,
+            features: ['Enterprise Certified', 'Commercial Grade Hardware']
+          })
+        );
+    if (ok) {
+      setIsProductModalOpen(false);
     }
-    setIsProductModalOpen(false);
   };
 
   const openAddProduct = () => {
@@ -153,23 +153,25 @@ export const BusinessBrainView: React.FC = () => {
   };
 
   // Save FAQ
-  const handleSaveFaq = (e: React.FormEvent) => {
+  const handleSaveFaq = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingFaqId) {
-      updateFAQ(editingFaqId, {
-        question: faqQuestion,
-        answer: faqAnswer,
-        category: faqCategory
-      });
-    } else {
-      addFAQ({
-        question: faqQuestion,
-        answer: faqAnswer,
-        category: faqCategory,
-        tags: ['General', faqCategory.split(' ')[0]]
-      });
+    const ok = editingFaqId
+      ? await updateFAQ(editingFaqId, {
+          question: faqQuestion,
+          answer: faqAnswer,
+          category: faqCategory
+        })
+      : Boolean(
+          await addFAQ({
+            question: faqQuestion,
+            answer: faqAnswer,
+            category: faqCategory,
+            tags: ['General', faqCategory.split(' ')[0]]
+          })
+        );
+    if (ok) {
+      setIsFaqModalOpen(false);
     }
-    setIsFaqModalOpen(false);
   };
 
   const openAddFaq = () => {
@@ -204,11 +206,11 @@ export const BusinessBrainView: React.FC = () => {
           </p>
         </div>
 
-        {/* Phase 1 Status Pill */}
+        {/* Knowledge Core Pill */}
         <div className="flex items-center gap-2">
           <div className="px-3 py-1.5 rounded-lg border border-indigo-100 bg-indigo-50/50 text-xs text-[#635BFF] flex items-center gap-2">
             <Sparkles className="w-3.5 h-3.5" />
-            <span className="font-semibold">Local Brain Engine v1</span>
+            <span className="font-semibold">Knowledge Core</span>
           </div>
         </div>
       </div>
@@ -276,7 +278,7 @@ export const BusinessBrainView: React.FC = () => {
             <div className="p-4 rounded-xl border border-slate-300 bg-slate-900 text-slate-200 text-xs font-mono space-y-2 animate-in fade-in duration-150">
               <div className="flex items-center justify-between text-slate-400 pb-2 border-b border-slate-800">
                 <span className="font-semibold text-white">System Prompt Compilation Preview</span>
-                <span className="text-[10px]">Ready for Phase 3 LLM Injection</span>
+                <span className="text-[10px]">Compiled from Workspace Rules</span>
               </div>
               <pre className="whitespace-pre-wrap leading-relaxed text-[11px] text-indigo-300">
 {`# IDENTITY
@@ -656,90 +658,107 @@ ${instructionsState.escalationTriggers.map((e) => `- ${e}`).join('\n')}`}
 
       {/* 4. POLICIES SECTION */}
       {activeTab === 'policies' && (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* Policy navigation list */}
-          <div className="p-3 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs space-y-1">
-            <span className="text-[11px] font-semibold text-[#667085] px-2 block mb-2 uppercase tracking-wider">
-              Commercial Guidelines
-            </span>
-            {policies.map((pol) => (
-              <button
-                key={pol.id}
-                onClick={() => handleSelectPolicy(pol.slug)}
-                className={`w-full text-left p-2.5 rounded-lg text-xs transition-colors cursor-pointer flex items-center justify-between ${
-                  selectedPolicySlug === pol.slug
-                    ? 'bg-indigo-50 text-[#635BFF] font-semibold border border-indigo-200'
-                    : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <span>{pol.title}</span>
-              </button>
-            ))}
-          </div>
+        selectedPolicy ? (
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            {/* Policy navigation list */}
+            <div className="p-3 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs space-y-1">
+              <span className="text-[11px] font-semibold text-[#667085] px-2 block mb-2 uppercase tracking-wider">
+                Commercial Guidelines
+              </span>
+              {policies.map((pol) => (
+                <button
+                  key={pol.id}
+                  onClick={() => handleSelectPolicy(pol.slug)}
+                  className={`w-full text-left p-2.5 rounded-lg text-xs transition-colors cursor-pointer flex items-center justify-between ${
+                    selectedPolicy.slug === pol.slug
+                      ? 'bg-indigo-50 text-[#635BFF] font-semibold border border-indigo-200'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{pol.title}</span>
+                </button>
+              ))}
+            </div>
 
-          {/* Policy Editor */}
-          <div className="lg:col-span-3 p-5 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-[#172033]">{selectedPolicy.title}</h3>
-                <span className="text-[11px] text-slate-400">Last updated: {selectedPolicy.lastUpdated}</span>
+            {/* Policy Editor */}
+            <div className="lg:col-span-3 p-5 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#172033]">{selectedPolicy.title}</h3>
+                  <span className="text-[11px] text-slate-400">Last updated: {selectedPolicy.lastUpdated}</span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => updatePolicy(selectedPolicy.id, activePolicyDraft.content, activePolicyDraft.summary)}
+                  icon={<Save className="w-3.5 h-3.5" />}
+                >
+                  Save Policy
+                </Button>
               </div>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => updatePolicy(selectedPolicy.id, policyContent, policySummary)}
-                icon={<Save className="w-3.5 h-3.5" />}
-              >
-                Save Policy
-              </Button>
-            </div>
 
-            <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">Executive Summary for AI</label>
-              <input
-                type="text"
-                value={policySummary}
-                onChange={(e) => setPolicySummary(e.target.value)}
-                className="w-full text-xs p-2.5 border border-[#E5E7EB] rounded-lg outline-none focus:border-[#635BFF]"
-              />
-            </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 block mb-1">Executive Summary for AI</label>
+                <input
+                  type="text"
+                  value={activePolicyDraft.summary}
+                  onChange={(e) =>
+                    setPolicyDraft({
+                      policyId: selectedPolicy.id,
+                      content: activePolicyDraft.content,
+                      summary: e.target.value
+                    })
+                  }
+                  className="w-full text-xs p-2.5 border border-[#E5E7EB] rounded-lg outline-none focus:border-[#635BFF]"
+                />
+              </div>
 
-            <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">Full Policy Clauses & Rules</label>
-              <textarea
-                rows={8}
-                value={policyContent}
-                onChange={(e) => setPolicyContent(e.target.value)}
-                className="w-full text-xs p-3 border border-[#E5E7EB] rounded-lg font-mono leading-relaxed outline-none focus:border-[#635BFF]"
-              />
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 block mb-1">Full Policy Clauses & Rules</label>
+                <textarea
+                  rows={8}
+                  value={activePolicyDraft.content}
+                  onChange={(e) =>
+                    setPolicyDraft({
+                      policyId: selectedPolicy.id,
+                      content: e.target.value,
+                      summary: activePolicyDraft.summary
+                    })
+                  }
+                  className="w-full text-xs p-3 border border-[#E5E7EB] rounded-lg font-mono leading-relaxed outline-none focus:border-[#635BFF]"
+                />
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="p-8 bg-white rounded-xl border border-[#E5E7EB] shadow-2xs text-center space-y-2">
+            <ShieldCheck className="w-8 h-8 text-slate-400 mx-auto" />
+            <h3 className="text-sm font-semibold text-[#172033]">No Commercial Policies Configured Yet</h3>
+            <p className="text-xs text-[#667085] max-w-md mx-auto leading-relaxed">
+              This workspace does not have any saved policies yet. You can seed starter knowledge from Settings → Database & Cloud Backend, or add policies once configured for your workspace.
+            </p>
+          </div>
+        )
       )}
 
       {/* 5. DOCUMENTS SECTION */}
       {activeTab === 'documents' && (
         <div className="space-y-4">
-          <div 
-            onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={(e) => { e.preventDefault(); setDragActive(false); handleSimulatedFileUpload(); }}
-            className={`p-6 rounded-xl border-2 border-dashed transition-colors text-center space-y-2 ${
-              dragActive ? 'border-[#635BFF] bg-indigo-50/50 scale-[1.01]' : 'border-indigo-200 bg-indigo-50/20'
-            }`}
-          >
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#635BFF] mx-auto shadow-2xs">
-              <UploadCloud className="w-5 h-5" />
+          <div className="p-5 rounded-xl border border-[#E5E7EB] bg-slate-50/70 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
+                <FileText className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-[#172033]">Business Manuals & Document Indexing</h4>
+                <p className="text-[11px] text-[#667085] mt-0.5">
+                  File storage and vector indexing are not yet enabled. Use Products, FAQs, and Policies to ground AI responses.
+                </p>
+              </div>
             </div>
-            <h4 className="text-xs font-bold text-[#172033]">Upload Business Manuals & PDFs</h4>
-            <p className="text-xs text-[#667085] max-w-md mx-auto">
-              Drop PDFs, Word documents, or spreadsheets to extract and index knowledge chunks into the Business Brain.
-            </p>
-            <div className="pt-2">
-              <Button size="sm" variant="primary" onClick={handleSimulatedFileUpload}>
-                Simulate File Upload (Demo)
-              </Button>
-            </div>
+            <span className="text-[11px] font-medium text-slate-500 bg-white px-2.5 py-1 rounded border border-slate-200 shrink-0">
+              Unavailable
+            </span>
           </div>
 
           {/* Documents Table */}

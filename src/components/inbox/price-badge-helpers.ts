@@ -1,7 +1,8 @@
+import { CANONICAL_DEMO_WORKSPACE_ID } from '../../lib/env';
 import type { Product } from '../../types';
 import type { AIDraftResponse } from '../../types/ai-brain';
 
-export const CANONICAL_DEMO_WORKSPACE_ID = 'demo-workspace-001';
+export { CANONICAL_DEMO_WORKSPACE_ID };
 
 export interface InboxProductBadgeInfo {
   productName: string;
@@ -24,7 +25,11 @@ const AVAILABILITY_LABELS: Record<Product['availability'], string> = {
   out_of_stock: 'Out of stock',
 };
 
-function isValidContextIdentifier(value: unknown): value is string {
+/**
+ * Validates that an inbox context identifier (workspace, conversation, customer, etc.)
+ * is a non-empty, untrimmed-safe string.
+ */
+export function isValidIdentifier(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     value.length > 0 &&
@@ -46,7 +51,7 @@ export function parseValidProductPrice(price: unknown): number | null {
 }
 
 /**
- * Formats a validated product price consistently with NEXORA catalog UI.
+ * Formats a validated product price consistently with YADAVA One catalog UI.
  * Returns null if the price is missing or invalid.
  */
 export function formatProductPriceBadge(price: unknown): string | null {
@@ -69,10 +74,10 @@ export function isDraftBoundToContext(params: DraftContextBindingParams): boolea
   }
 
   if (
-    !isValidContextIdentifier(activeConversationId) ||
-    !isValidContextIdentifier(activeWorkspaceId) ||
-    !isValidContextIdentifier(draft.conversationId) ||
-    !isValidContextIdentifier(draft.workspaceId)
+    !isValidIdentifier(activeConversationId) ||
+    !isValidIdentifier(activeWorkspaceId) ||
+    !isValidIdentifier(draft.conversationId) ||
+    !isValidIdentifier(draft.workspaceId)
   ) {
     return false;
   }
