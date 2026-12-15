@@ -75,8 +75,7 @@ export const Header: React.FC = () => {
 
         <div className="flex items-center gap-1.5 text-xs">
           <span className="text-[#667085] hover:text-[#172033] cursor-pointer" onClick={() => setActiveTab('overview')}>
-            YADAVA One
-          </span>
+            ONE          </span>
           <ChevronRight className="w-3 h-3 text-slate-400" />
           <span className="font-semibold text-[#172033]">{currentTab.title}</span>
         </div>

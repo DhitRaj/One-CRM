@@ -26,3 +26,7 @@ supabase/.temp/
 *.njsproj
 *.sln
 *.sw?
+.agent/
+.agent/*
+.agent/.gitignore
+.agent/.gitignore/*
